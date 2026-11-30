@@ -205,6 +205,25 @@
 
   document.addEventListener('click', onSkinClick);
 
+  /* 概览面板的「自定义显示模块」菜单由 base-ui 传送到 body 上，CSS 祖先选择器够不到，
+     无法和全站其它下拉区分；只能在它被触发时打标，供 custom.css 7.7 节取侧栏色。 */
+  function tagOverviewMenu(e) {
+    const t = e.target;
+    if (!t || !t.closest || !t.closest('[data-testid="overview-panel-customize-trigger"]')) return;
+    // base-ui 在事件处理后的下一帧才把菜单挂到 portal，等两帧再找
+    const mark = () => {
+      for (const m of document.querySelectorAll('[role="menu"][data-open]')) {
+        m.setAttribute('data-ag-overview-menu', '');
+      }
+    };
+    requestAnimationFrame(() => requestAnimationFrame(mark));
+  }
+  const onOverviewMenuKey = (e) => {
+    if (e.key === 'Enter' || e.key === ' ') tagOverviewMenu(e);
+  };
+  document.addEventListener('pointerdown', tagOverviewMenu, true);
+  document.addEventListener('keydown', onOverviewMenuKey, true);
+
   window.__agSkin = {
     get() { return { light, dark }; },
     set(kind, value) {
@@ -233,6 +252,8 @@
       if (bodyWatch) clearInterval(bodyWatch);
       if (headObserver) headObserver.disconnect();
       document.removeEventListener('click', onSkinClick);
+      document.removeEventListener('pointerdown', tagOverviewMenu, true);
+      document.removeEventListener('keydown', onOverviewMenuKey, true);
       if (paneObserver) paneObserver.disconnect();
       if (mq && mq.removeEventListener) mq.removeEventListener('change', apply);
     });

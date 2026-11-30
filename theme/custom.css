@@ -2321,3 +2321,43 @@ html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body .agy-dialog .b
      hover 时与主题绿灰底对比过硬；统一回到主题行色。 */
   color: var(--ag-sidebar-row-fg, var(--foreground)) !important;
 }
+
+/* 7.6 概览面板（对话右上角浮层）对齐侧栏：底色 --sidebar、分割线 --sidebar-border、
+   选项默认/悬浮沿用侧栏会话行的 --ag-sidebar-row-fg 与 --sidebar-muted。
+   面板自带 bg-card / border-border / hover:bg-secondary 三套中性色，在绿灰主题里与侧栏割裂。 */
+:is(html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark):not(.theme-dark), html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body, html[data-ag-skin="forest-night"] body.dark, html[data-ag-skin="forest-night"] body.theme-dark) [data-testid="overview-panel-host-gutter"] {
+  background-color: var(--sidebar) !important;
+  border-color: var(--sidebar-border) !important;
+}
+
+/* 分割线是 app 直接写在分组容器 border-bottom 上的，没有可依赖的类名，只能按层级取：
+   overview-panel > 滚动容器 > 分组 div。 */
+:is(html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark):not(.theme-dark), html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body, html[data-ag-skin="forest-night"] body.dark, html[data-ag-skin="forest-night"] body.theme-dark) [data-testid="overview-panel"] > div > div {
+  border-color: var(--sidebar-border) !important;
+}
+
+:is(html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark):not(.theme-dark), html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body, html[data-ag-skin="forest-night"] body.dark, html[data-ag-skin="forest-night"] body.theme-dark) [data-testid^="overview-panel-row-"] {
+  color: var(--ag-sidebar-row-fg, var(--foreground)) !important;
+}
+
+:is(html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark):not(.theme-dark), html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body, html[data-ag-skin="forest-night"] body.dark, html[data-ag-skin="forest-night"] body.theme-dark) [data-testid^="overview-panel-row-"]:is(:hover, :focus-visible) {
+  background-color: var(--sidebar-muted) !important;
+  color: var(--ag-sidebar-row-fg, var(--foreground)) !important;
+}
+
+/* 7.7 概览面板「自定义显示模块」下拉：菜单由 base-ui 传送到 body，祖先选择器够不到，
+   只能由 custom.js 在展开时打 data-ag-overview-menu；取「侧栏色 +4% 白」做浮层抬升，
+   与 6.9 新建对话按钮同一取值关系，保证它浮在 --sidebar 面板上仍能分层。 */
+:is(html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark):not(.theme-dark), html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body, html[data-ag-skin="forest-night"] body.dark, html[data-ag-skin="forest-night"] body.theme-dark) [role="menu"][data-ag-overview-menu] {
+  background-color: color-mix(in srgb, var(--sidebar) 96%, white) !important;
+  border-color: var(--sidebar-border) !important;
+}
+
+:is(html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark):not(.theme-dark), html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body, html[data-ag-skin="forest-night"] body.dark, html[data-ag-skin="forest-night"] body.theme-dark) [role="menu"][data-ag-overview-menu] :is(.agy-overlay-item, [role="menuitemcheckbox"], [role="menuitem"]) {
+  color: var(--ag-sidebar-row-fg, var(--foreground)) !important;
+}
+
+:is(html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark):not(.theme-dark), html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body, html[data-ag-skin="forest-night"] body.dark, html[data-ag-skin="forest-night"] body.theme-dark) [role="menu"][data-ag-overview-menu] :is(.agy-overlay-item, [role="menuitemcheckbox"], [role="menuitem"]):is(:hover, :focus-visible, [data-highlighted]) {
+  background-color: var(--sidebar-muted) !important;
+  color: var(--ag-sidebar-row-fg, var(--foreground)) !important;
+}
