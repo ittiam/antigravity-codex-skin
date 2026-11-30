@@ -5,7 +5,7 @@
   (DWMWA_BORDER_COLOR=34)。窗口每次重建 HWND 都会变，所以要常驻轮询。
 
   明暗判断用 PrintWindow 抓窗口自身像素（窗口在屏幕外或被遮挡也能抓到，CopyFromScreen 不行），
-  取左侧侧栏 x=60,y=300：亮色 #EBF0EA（亮度 238），深色 #131614（亮度 21）。
+  取左侧侧栏 x=60,y=300：亮色 #EBF0EA（亮度 238），深色 #112820（亮度 26）。
 
   用法：pwsh -File window-border.ps1           常驻，每 3 秒对一次
         pwsh -File window-border.ps1 -Once     只设一次
@@ -25,7 +25,7 @@ public static class WinBorder {
 "@
 
 $LIGHT = 0xEAF0EB   # #EBF0EA，COLORREF 是 0x00BBGGRR
-$DARK  = 0x141613   # #131614
+$DARK  = 0x202811   # #112820
 $lastHwnd = [IntPtr]::Zero
 $lastColor = -1
 $bmp = $null

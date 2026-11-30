@@ -1288,7 +1288,7 @@ html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark) [da
 }
 
 /* 标题 span 上有 Antigravity 的原生 color（#0F1410），会盖掉行色；inherit 让它跟随上面两套
-   选中行规则（meadow #2D593D / forest #B2ECC3），同时不误伤时间戳等非标题 span。 */
+   选中行规则（meadow #2D593D / forest #62C9A8），同时不误伤时间戳等非标题 span。 */
 html[data-ag-skin] .agy-sidebar-row[data-selected="true"] span.truncate {
   color: inherit !important;
 }
@@ -1336,12 +1336,12 @@ html[data-ag-skin="forest-night"][data-ag-preset] body[data-agy-theme].dark {
   --bg-selection-overlay: rgba(92, 184, 112, 0.18) !important;
   --bg-cursor-line: rgba(92, 184, 112, 0.08) !important;
   --fg-cursor: #74CF7B !important;
-  --shell: #131614 !important;
-  --sidebar: #131614 !important;
-  --vscode-sideBar-background: #131614 !important;
-  --sidebar-secondary: #243026 !important;
-  --sidebar-muted: #1C231D !important;
-  --sidebar-border: #282F29 !important;
+  --shell: #112820 !important;
+  --sidebar: #112820 !important;
+  --vscode-sideBar-background: #112820 !important;
+  --sidebar-secondary: #18362E !important;
+  --sidebar-muted: #1A2822 !important;
+  --sidebar-border: #27332E !important;
   --secondary: rgba(226, 238, 227, 0.07) !important;
   --secondary-foreground: #C5CEC6 !important;
   --muted: rgba(226, 238, 227, 0.048) !important;
@@ -1356,7 +1356,7 @@ html[data-ag-skin="forest-night"][data-ag-preset] body[data-agy-theme].dark {
   --glass-border: #2F3730 !important;
   --glass-highlight: transparent !important;
   --scrim: rgba(10, 12, 10, 0.72) !important;
-  --onyx-frame: #131614 !important;
+  --onyx-frame: #112820 !important;
   --onyx-well: #171A17 !important;
   --onyx-raised: #232824 !important;
   --onyx-selected: #2B382D !important;
@@ -1394,12 +1394,13 @@ html[data-ag-skin="forest-night"][data-ag-preset] body[data-agy-theme].dark {
   --ag-send-btn-hover-bg: #54A364;
   --ag-send-btn-border: #469155;
   --ag-send-btn-shadow: none;
-  --ag-sidebar-fg: #DFE6DF;
-  --ag-sidebar-row-fg: #CFD8D0;
-  --ag-sidebar-header-fg: #ABB5AC;
-  --ag-sidebar-header-title-fg: #EAEFEA;
-  --ag-sidebar-selected-fg: #F5FAF5;
-  --ag-sidebar-muted-fg: #7F8880;
+  /* 侧栏文字层级对齐 Qoder mint-dark：#EAF3EF 主文字 / #B0C3BA 次级 / #788F85 会话行 / #52645C 弱化 */
+  --ag-sidebar-fg: #EAF3EF;
+  --ag-sidebar-row-fg: #788F85;
+  --ag-sidebar-header-fg: #B0C3BA;
+  --ag-sidebar-header-title-fg: #EAF3EF;
+  --ag-sidebar-selected-fg: #62C9A8;
+  --ag-sidebar-muted-fg: #788F85;
   --ag-menu-item-fg: #EAEFEA;
   --ag-menu-header-fg: #8D968E;
   --ag-dialog-title-fg: #F5FAF5;
@@ -1460,13 +1461,13 @@ html[data-ag-skin="forest-night"] body[data-agy-theme][data-newux-theme="onyx"].
   --row-bg: var(--sidebar-secondary) !important;
   box-shadow: none !important;
   border-radius: 6px !important;
-  /* 深色下选中行文字用主题浅绿 #B2ECC3（上游 forest 行内代码色），在 #243026 上对比 9.1:1 */
-  color: #B2ECC3 !important;
+  /* 深色下选中行文字对齐 Qoder 强调绿 #62C9A8，在 #18362E 上对比约 6.6:1 */
+  color: #62C9A8 !important;
 }
 
 :is(html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body, html[data-ag-skin="forest-night"] body.dark) .agy-sidebar-row[data-selected="true"] svg,
 :is(html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body, html[data-ag-skin="forest-night"] body.dark) .bg-sidebar [data-testid*="folder"] svg {
-  color: #74CF7B !important;
+  color: #62C9A8 !important;
 }
 
 :is(html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body, html[data-ag-skin="forest-night"] body.dark) #antigravity\.agentSidePanelInputBox button:not([data-testid="send-button"]):not([data-testid="voice-start-button"]):not([data-testid="input-cancel-button"]):hover,
@@ -1974,7 +1975,7 @@ html[data-ag-skin="forest-night"]:not([data-ag-preset="native"]) body.theme-dark
   --ag-ta-bg: #181B18;
   --ag-ta-content: #181B18;
   --ag-ta-card: #202420;
-  --ag-ta-sidebar: #131614;
+  --ag-ta-sidebar: #112820;
   --ag-ta-border: #2D342E;
   --ag-ta-card-border: #2F3730;
   --ag-ta-fg: #EAEFEA;
@@ -2268,14 +2269,14 @@ html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark):not
   --color-sidebar-muted: var(--sidebar-muted);
 }
 
-/* 7.4.1 左侧菜单选中项文字：主界面选中行用主题深绿（meadow #2D593D / forest #B2ECC3），
+/* 7.4.1 左侧菜单选中项文字：主界面选中行用主题强调色（meadow #2D593D / forest #62C9A8），
    设置菜单原来保持近黑，两处层级语言不一致。 */
 html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark) .agy-dialog .bg-sidebar-secondary {
   color: #2D593D !important;
 }
 html[data-ag-skin="forest-night"] body.dark .agy-dialog .bg-sidebar-secondary,
 html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body .agy-dialog .bg-sidebar-secondary {
-  color: #B2ECC3 !important;
+  color: #62C9A8 !important;
 }
 
 /* 7.4.2 弹窗内少量控件（快捷键胶囊等）的 border 没走 --color-border，仍解析成 Codex 的
@@ -2360,4 +2361,174 @@ html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body .agy-dialog .b
 :is(html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark):not(.theme-dark), html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body, html[data-ag-skin="forest-night"] body.dark, html[data-ag-skin="forest-night"] body.theme-dark) [role="menu"][data-ag-overview-menu] :is(.agy-overlay-item, [role="menuitemcheckbox"], [role="menuitem"]):is(:hover, :focus-visible, [data-highlighted]) {
   background-color: var(--sidebar-muted) !important;
   color: var(--ag-sidebar-row-fg, var(--foreground)) !important;
+}
+
+/* 8. 幽林深色对齐 Qoder 深色的交互层级。
+   侧栏底色 #112820，Qoder 的 hover 取调色板 --q4654ee #2B3731；原 --sidebar-muted #1A2822
+   只比底色亮一档，导航和会话行悬浮几乎看不出来。 */
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #root [data-testid="sidebar-navigation-items"] :is([data-testid="automations-button"], a[href="/customizations"]) {
+  /* 6.9 给导航区所有 .agy-button-custom 铺了混白底色，但这两项原生是 bg-transparent，
+     与「新建对话」的实体按钮不应同底。 */
+  background-color: transparent !important;
+}
+
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #root .bg-sidebar :is(a.agy-button-custom, button.agy-button-custom):hover:not([data-testid="new-conversation-button"]) {
+  /* 6.10 的 :is(...) 链特异性较高，用 #root 才能压过。 */
+  background-color: #2B3731 !important;
+  color: #EAF3EF !important;
+}
+
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #root .agy-sidebar-row:hover:not([data-selected="true"]) {
+  /* 行标签的 span.truncate 读 --ag-sidebar-row-fg，变量要在行上重挂才能同时覆盖行与标签。 */
+  --ag-sidebar-row-fg: #EAF3EF;
+  /* 悬浮底色与选中行 bg-sidebar-secondary 保持一致。 */
+  --row-bg: var(--sidebar-secondary);
+  background-color: var(--sidebar-secondary) !important;
+  color: #EAF3EF !important;
+}
+
+/* 会话行内部的标题链接也带 .agy-button-custom，会被上面的导航 hover 规则刷成 #2B3731，
+   盖住整行底色；悬浮时让链接透明，由行自身提供选中同款背景。 */
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #root .agy-sidebar-row:hover :is(a.agy-button-custom, button.agy-button-custom) {
+  background-color: transparent !important;
+}
+
+/* 8.1 设置面板分段控件对齐 Antigravity 原生分段按钮（发送消息 Enter / Ctrl+Enter）：
+   32px 胶囊容器 #171A17、1px #2D342E 边框、2px 内缩、内阴影；选中项 #313E33 带
+   内高光 / 半像素描边 / 双层投影；选中文字 #EAEFEA、未选中文字 #C5CEC6，字号 14。 */
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #root #ag-settings-pane .ag-s-seg {
+  height: 32px;
+  gap: 2px;
+  border: 1px solid #2D342E;
+  border-radius: 9999px;
+  background-color: #171A17 !important;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25) !important;
+}
+
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #root #ag-settings-pane .ag-s-seg-btn {
+  height: 26px;
+  padding: 0 8px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  color: #C5CEC6 !important;
+  font-size: 14px !important;
+  line-height: 20px !important;
+  font-weight: 400 !important;
+}
+
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #root #ag-settings-pane .ag-s-seg-btn[aria-pressed="true"] {
+  background-color: #313E33 !important;
+  color: #EAEFEA !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.11),
+    0 0 0 0.5px rgba(0, 0, 0, 0.65),
+    0 1px 2px rgba(0, 0, 0, 0.275),
+    0 3px 8px -2px rgba(0, 0, 0, 0.224) !important;
+}
+
+/* 8.2 设置面板左侧菜单：未选中项走 Tailwind hover:bg-sidebar-muted，
+   在本主题里 #1A2822 只比侧栏 #112820 亮一档，悬浮几乎看不见。
+   按需求直接复用选中项 bg-sidebar-secondary（#18362E）。 */
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #root .agy-dialog .bg-sidebar :is(button, a)[class*="hover:bg-sidebar-muted"]:hover,
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #root #ag-settings-nav-wrap button:hover {
+  background-color: var(--sidebar-secondary) !important;
+}
+
+/* 8.3 会话「更多」菜单：与概览面板同底色、同分割线。
+   菜单由 base-ui 传送到 body，靠 kebab 的 aria-expanded 定位当前打开的菜单；
+   #112820 / #27332E 分别对应概览面板的 --sidebar 与 --sidebar-border。 */
+html[data-ag-skin="forest-night"]:has([data-testid="conversation-kebab"][aria-expanded="true"]) body [role="menu"].agy-overlay.surface-glass.bg-card {
+  background-color: var(--sidebar) !important;
+  border-color: var(--sidebar-border) !important;
+}
+
+html[data-ag-skin="forest-night"]:has([data-testid="conversation-kebab"][aria-expanded="true"]) body [role="menu"].agy-overlay.surface-glass.bg-card [role="separator"] {
+  background-color: var(--sidebar-border) !important;
+}
+
+html[data-ag-skin="forest-night"]:has([data-testid="conversation-kebab"][aria-expanded="true"]) body [role="menu"].agy-overlay.surface-glass.bg-card :is(.agy-overlay-item, [role="menuitem"]):is(:hover, :focus-visible, [data-highlighted]) {
+  /* 与左侧会话项悬浮一致。 */
+  background-color: var(--sidebar-secondary) !important;
+  color: #EAF3EF !important;
+}
+
+/* 8.4 概览面板：行悬浮对齐左侧会话项；插件二级菜单对齐概览面板底色。 */
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #root [data-testid^="overview-panel-row-"]:is(:hover, :focus-visible) {
+  background-color: var(--sidebar-secondary) !important;
+  color: #EAF3EF !important;
+}
+
+html[data-ag-skin="forest-night"]:has([data-testid="overview-panel-row-plugins"][aria-expanded="true"]) body [role="menu"].agy-overlay.surface-glass.bg-card {
+  background-color: var(--sidebar) !important;
+  border-color: var(--sidebar-border) !important;
+}
+
+html[data-ag-skin="forest-night"]:has([data-testid="overview-panel-row-plugins"][aria-expanded="true"]) body [role="menu"].agy-overlay.surface-glass.bg-card [role="separator"] {
+  background-color: var(--sidebar-border) !important;
+}
+
+html[data-ag-skin="forest-night"]:has([data-testid="overview-panel-row-plugins"][aria-expanded="true"]) body [role="menu"].agy-overlay.surface-glass.bg-card :is(.agy-overlay-item, [role="menuitem"]):is(:hover, :focus-visible, [data-highlighted]) {
+  background-color: var(--sidebar-secondary) !important;
+  color: #EAF3EF !important;
+}
+
+/* 8.5 新建对话单独使用主题色胶囊：文字/图标 #62C9A8，淡主题底 + 主题描边，
+   与自动化任务、技能与自定义的中性 hover 区分。 */
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #root [data-testid="new-conversation-button"].agy-button-custom:hover {
+  background-color: rgba(98, 201, 168, 0.12) !important;
+  border-color: rgba(98, 201, 168, 0.38) !important;
+  color: #62C9A8 !important;
+}
+
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #root [data-testid="new-conversation-button"].agy-button-custom:hover :is(span, svg) {
+  /* 6. 的侧栏 truncate 规则给标签单独设了白色，需要一起提成主题色。 */
+  color: #62C9A8 !important;
 }
