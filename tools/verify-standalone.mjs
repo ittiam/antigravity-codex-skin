@@ -30,8 +30,23 @@ class Cdp {
   async open() {
     this.ws = new WebSocket(this.url);
     await new Promise((resolve, reject) => {
-      this.ws.addEventListener('open', resolve, { once: true });
-      this.ws.addEventListener('error', reject, { once: true });
+      const timer = setTimeout(() => reject(new Error('CDP websocket open timeout')), 8000);
+      this.ws.addEventListener(
+        'open',
+        () => {
+          clearTimeout(timer);
+          resolve();
+        },
+        { once: true }
+      );
+      this.ws.addEventListener(
+        'error',
+        (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+        { once: true }
+      );
     });
     this.ws.addEventListener('message', (event) => {
       const message = JSON.parse(event.data);
@@ -49,8 +64,15 @@ class Cdp {
 
   send(method, params = {}) {
     const id = ++this.id;
-    return new Promise((resolve) => {
-      this.pending.set(id, resolve);
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`CDP timeout: ${method}`));
+      }, 10000);
+      this.pending.set(id, (message) => {
+        clearTimeout(timer);
+        resolve(message);
+      });
       this.ws.send(JSON.stringify({ id, method, params }));
     });
   }
