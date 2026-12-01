@@ -142,9 +142,11 @@ npm run verify
 2. 移除 `#ag-codex-theme`、`#ag-user-custom-style` 后颜色仍由本插件提供。
 3. 临时切到亮色时草墨石砚变量生效（`#F4F7F2` / `#EBF0EA`）。
 4. `plugin://` iframe 跟随主窗口明暗。
-5. 页面 reload 后自动重新注入。
+5. Amark MCP App iframe 的运行时标记、调色板与编辑器背景。
 
-验证过程会临时切换宿主亮色 class 并 reload 主窗口，执行前请先保存未保存内容。
+验证过程会临时切换宿主亮色 class。需要额外验证页面 reload 后的自动注入时，
+显式执行 `npm run verify -- --reload`；这会让 Antigravity 重载主窗口，可能触发重新登录，
+执行前请先保存未保存内容。
 
 ## 字体
 

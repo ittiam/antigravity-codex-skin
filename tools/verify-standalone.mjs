@@ -8,8 +8,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+const argv = process.argv.slice(2);
+const RELOAD = argv.includes('--reload');
+
 function resolvePort() {
-  if (process.argv[2]) return Number(process.argv[2]);
+  const portArg = argv.find((item) => /^\d+$/.test(item));
+  if (portArg) return Number(portArg);
   const file = path.join(process.env.APPDATA || '', 'Antigravity', 'DevToolsActivePort');
   const lines = fs.readFileSync(file, 'utf8').trim().split(/\r?\n/);
   return Number(lines[0]);
@@ -140,6 +144,7 @@ if (!main) {
 const mainCdp = new Cdp(main.webSocketDebuggerUrl);
 await mainCdp.open();
 const before = await mainCdp.evaluate(PROBE);
+const bodyClassBefore = await mainCdp.evaluate('document.body.className');
 
 // 直接移除其它主题插件的样式标签，确认皮肤颜色完全由本插件提供。
 const standalone = await mainCdp.evaluate(`(() => {
@@ -179,12 +184,21 @@ for (const target of targets.filter(
   }
 }
 
-const reloaded = mainCdp.once('Page.loadEventFired');
-await mainCdp.send('Page.enable');
-await mainCdp.send('Page.reload', { ignoreCache: true });
-await Promise.race([reloaded, new Promise((resolve) => setTimeout(resolve, 8000))]);
-await new Promise((resolve) => setTimeout(resolve, 1800));
-const after = await mainCdp.evaluate(PROBE);
+let after = before;
+if (RELOAD) {
+  const reloaded = mainCdp.once('Page.loadEventFired');
+  await mainCdp.send('Page.enable');
+  await mainCdp.send('Page.reload', { ignoreCache: true });
+  await Promise.race([reloaded, new Promise((resolve) => setTimeout(resolve, 8000))]);
+  await new Promise((resolve) => setTimeout(resolve, 1800));
+  after = await mainCdp.evaluate(PROBE);
+} else {
+  await mainCdp.evaluate(`(() => {
+    document.body.className = ${JSON.stringify(bodyClassBefore)};
+    window.__agForestSkin.refresh();
+    return new Promise((resolve) => setTimeout(() => resolve(true), 400));
+  })()`);
+}
 mainCdp.close();
 
 const checks = {
@@ -203,9 +217,11 @@ const checks = {
     (amark.marker === '' &&
       amark.styleTag === true &&
       amark.bgPrimary === (before.mode === 'dark' ? '#082614' : '#F4F7F2')),
-  reloadKeepsSkin: after.styleTag && after.skin === before.skin,
-  reloadRestoresMode: after.mode === before.mode
+  reloadKeepsSkin: !RELOAD || (after.styleTag && after.skin === before.skin),
+  reloadRestoresMode: !RELOAD || after.mode === before.mode
 };
 
-console.log(JSON.stringify({ port, before, standalone, light, iframe, amark, after, checks }, null, 2));
+console.log(
+  JSON.stringify({ port, reload: RELOAD, before, standalone, light, iframe, amark, after, checks }, null, 2)
+);
 if (Object.values(checks).some((value) => !value)) process.exit(1);
