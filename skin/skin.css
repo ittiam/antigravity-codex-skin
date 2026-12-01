@@ -3047,6 +3047,36 @@ html[data-ag-skin="forest-night"]:has([data-testid="overview-panel-row-plugins"]
   color: inherit !important;
 }
 
+/* 8.12 输入框上方的通知 / 错误卡片（「Agent 因错误而终止运行」等）与 toast、tip 卡片：
+   都是 bg-card + --glass #202420 的中性灰浮层，压在绿色工作区上割裂。
+   与 8.6.1 的悬浮卡片统一：侧栏色提亮 4%、sidebar-border 描边；
+   语义色仍由标题图标（error/warning）承担。 */
+:is(
+  html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) :is(
+  [data-testid="input-box-notification-card"].bg-card,
+  .agy-toast,
+  .agy-tip-card
+) {
+  background-color: color-mix(in srgb, var(--sidebar) 96%, white) !important;
+  border-color: var(--sidebar-border) !important;
+  color: #EAF3EF !important;
+}
+
+:is(
+  html[data-ag-skin="meadow"]:not([data-ag-skin-mode="dark"]) body:not(.dark):not(.theme-dark)
+) :is(
+  [data-testid="input-box-notification-card"].bg-card,
+  .agy-toast,
+  .agy-tip-card
+) {
+  background-color: var(--sidebar) !important;
+  border-color: var(--sidebar-border) !important;
+  color: var(--ag-sidebar-fg) !important;
+}
+
 /* 9. Tooltip 统一为黑底白字：原生提示条本就是 #181818 / #FFF，
    但 .compact-tooltip（系统设置、搜索会话、切换侧边面板等）走的是 bg-card 白卡。
    快捷键文本原本用 opacity-50 压暗，黑底上改为 72% 白，保持次级层级。 */
