@@ -2368,6 +2368,36 @@ html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body .agy-dialog .b
   border-color: var(--border) !important;
 }
 
+/* 7.4.2.1 深色设置弹窗内容区：卡片描边与行分割线取 --border #2D342E，压在 #082614 上
+   只有一阶差，几乎看不出分组；提到主题绿 #3A6B52，与侧栏描边同一套层级语言。
+   行分割线由 divide-y 写在子元素上，需要单独覆盖子元素。带 #root 是为了压过 7.4.2 的
+   :is() 多分支组合特异性。 */
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #root .agy-dialog :is(.agy-card, .divide-y) {
+  border-color: #3A6B52 !important;
+}
+
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #root .agy-dialog .divide-y > :not(:last-child) {
+  border-color: #3A6B52 !important;
+}
+
+/* Codex 主题页走 .ag-s-card / --ag-s-hairline 变量，同样在深色提到 #3A6B52。 */
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #root :is(#ag-settings-pane, #ag-settings-model-menu, #ag-settings-effort-menu, #ag-settings-font-menu) {
+  --ag-s-border: #3A6B52;
+  --ag-s-hairline: #3A6B52;
+}
+
 /* 7.4.3 侧栏会话列表底部渐隐：列表是 .bg-sidebar 里那层 overflow-y-auto，滚到底时最后一条
    直接顶到 1px 分割线上，硬切成一块纯色底栏。给滚动容器加 24px 的 mask 让内容淡出，
    底栏（系统设置）就自然接上，不再有「上下间距不一致」的观感。 */
