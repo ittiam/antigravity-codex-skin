@@ -1,162 +1,203 @@
-# antigravity-codex-skin
+# antigravity-forest-skin
 
-给 [antigravity-codex-theme](https://github.com/nkjDSLcvanv/antigravity-codex-theme) 增加两套皮肤，并移植上游 [chuanban-antigravity-theme-patch](https://github.com/Anarcadia/chuanban-antigravity-theme-patch) 的字体引擎与指标胶囊配色。
+幽林深色与草墨石砚两套皮肤的独立 Antigravity 主题插件。
+
+它自带 CDP 注入 daemon 与运行时，不依赖 `antigravity-codex-theme` 的 CSS、JS 或注入器；安装到
+`%LOCALAPPDATA%\AntigravityForestSkin`，通过独立自启动项运行。
+
+## 皮肤
 
 | 皮肤 | 模式 | 主色 | 背景 |
 |---|---|---|---|
-| 草墨石砚 meadow | 日间 | `#386B4B` | `#F4F7F2` + 石灰岩纹理 |
-| 幽林深色 forest-night | 夜间 | `#469155` | `#082614`（侧栏 `#16352A`） |
+| 默认 default | 日间 / 夜间 | 恢复 Antigravity 原生配色 | 跟随宿主 |
+| 草墨石砚 meadow | 日间 | `#386B4B` | `#F4F7F2` |
+| 幽林深色 forest-night | 夜间 | `#469155` | `#082614` |
 
-幽林深色按 Orca 的三级层次取色：工作区 `#082614` 最深、侧栏 `#16352A` 居中、头部 `#1D4033` 最亮，
-头部横跨菜单栏、侧栏工具行、会话标题行与文件标签栏。侧栏主文字 `#EAF3EF`、会话行 `#788F85`、
-选中胶囊 `#21463A`、导航悬浮 `#26503F`、强调绿 `#62C9A8`、边框 `#2E5142`。
-设置面板分段控件同样对齐
-Antigravity 原生胶囊分段：容器 `#171A17`、选中块 `#313E33`、选中文字 `#EAEFEA`、未选中文字
-`#C5CEC6`，32px 外高 / 26px 内块；设置面板左侧菜单悬浮复用选中底色 `#21463A`。
-会话「更多」、标题栏「更多」、概览「自定义显示模块」、插件可见性、项目选项、模型/权限选择器、
-设置面板选择器、活动视图筛选菜单与对话搜索弹窗等浮层统一为概览面板底色 `#16352A` 与边框/分割线 `#2E5142`。
-概览行与所有菜单项悬浮同会话行 `#21463A`；会话行悬浮时右侧归档/置顶/更多按钮的渐隐遮罩同步为该底色，
-避免露出灰块。活动视图选中卡片同样使用 `#21463A`，标题取选中绿 `#62C9A8`。新建对话常态用 `#21463A` 面
-与 `#35604C` 描边（亮色仍为侧栏混白），悬浮为主题色文字 `#62C9A8`，配 14% 主题底与 38% 主题描边。
+幽林深色按三级层次取色：工作区 `#082614` 最深，侧栏 `#16352A`，头部 `#1D4033` 最亮。
+侧栏主文字 `#EAF3EF`，会话行 `#B0C3BA`，选中/悬浮 `#21463A`，新建对话 `#26503F`，
+强调绿 `#62C9A8`，边框 `#2E5142`。
 
-用户消息气泡改为绿面绿描边（`#123A26` 面、`#23553B` 描边与外圈），不再沿用中性 `--card` 混色；
-输入框托盘 `#0B2A17`、卡面 `#0E2F1C`、描边 `#1F4A33`（hover `#2E6B4B`），压在工作区上不露灰面。
-顶部「加载更早消息」浮层胶囊暗色用标题栏面 `#1D4033`、边框 `#2E5142`、主文字 `#EAF3EF`；
-亮色用 `--sidebar` 面与 `--sidebar-secondary` 悬浮，不再落回中性 `--card` 灰。
+两套皮肤同时覆盖系统设置、概览与更多菜单、对话列表、活动视图、工具提示、Markdown 预览、
+蜂群协作面板以及 Amark 插件 iframe 的滚动条与调色板。
 
-草墨石砚沿用同一组语义变量：上述浮层底色 `--sidebar` `#EBF0EA`、边框/分割线 `--sidebar-border`
-`#D4DCD4`、菜单项与概览行悬浮 `--sidebar-secondary` `#D5E2D5`；活动视图选中卡片同步
-`#D5E2D5`，标题取选中行主题绿 `#2D593D`，工作区 `#222723`、摘要 `#3A403B`。
-活动视图开关选中态与「新建对话」悬浮统一为主题绿：浅绿底（`--color-green-400` 22% 混侧栏色）、
-`--primary` `#386B4B` 文字与 50% 主题描边，替换原生蓝色开关。
+## 工作原理
 
-所有 tooltip 统一为黑底白字：`#181818` 底、白色正文、12% 白描边，快捷键文字用 72% 白，
-与原生提示条一致（覆盖 `.compact-tooltip` 的白色 bg-card 变体）。
+```
+Antigravity (--remote-debugging-port=0)
+        │  DevToolsActivePort
+        ▼
+daemon/forest-skin.mjs ── /json/list ──► 主窗口 page + plugin:// iframe
+        │
+        ├─ Page.addScriptToEvaluateOnNewDocument  新文档自动注入
+        └─ Runtime.evaluate                        当前文档立即注入
+```
 
-会话悬浮预览卡（标题 + 项目 + 更新时间）改用浮层底色与边框：亮色 `#EBF0EA` / `#D4DCD4`，
-暗色 `#16352A` / `#2E5142`；标题取侧栏标题色，元信息取弱化文字色。
+注入内容只有两件事：
 
-蜂群协作面板（插件 iframe）改用自己的 `--sw-*` 变量落到皮肤色：画布 `#F4F7F2`、卡面 `#EBF0EA`、
-边框 `#D4DCD4`，暗色对应 `#082614` / `#202420` / `#2F3730`；目标、运行、进度、负责人卡与
-关系图节点统一为浅绿卡面，去掉 core 内联调色板留下的纯白块与底部留白。
+1. `skin/skin.css`：完整的两套皮肤，所有颜色变量自带 `!important`，不依赖任何主题插件的基座样式。
+2. `skin/skin.js`：只维护自有属性 `data-ag-os`、`data-ag-skin`、`data-ag-skin-mode`，
+   不读写 `data-ag-preset` / `data-ag-theme-mode`，因此不会被其它主题插件的清理逻辑干扰。
+   CSS 选择器同样只匹配自有属性，不要求 codex-theme 安装或运行。
 
-幽林深色的工作区画布（对话主区、文件面板外框、文件标签页）取 `#082614`，
-`--background` / `--body-background` / `--content` 同步，避免只剩某块仍是中性 `#181B18`。
-右侧「工作区」面板由 Amark 插件渲染，跑在跨域 iframe 里，`custom.css` 命中不到内部，
-因此由 `tools/patch-amark-theme.ps1` 改写插件 `ui/app.html` 的暗色调色板：
-画布 `#082614`、工具栏 `#0E2F1C`、抬升面 `#173D28`、边框 `#1F4A33` / `#143523`；
-滚动条同时改成 8px 圆条 + 透明槽，和对话列表的细滚动条一致；分割线压掉浏览器默认的灰色
-inset，改用 `--border-primary`，在深色下不再发亮。
-Amark 更新会整体覆盖 `ui/app.html`，升级后重跑该脚本即可。
-
-文件树面板与 sticky「工作区」根行改用侧栏底色：亮色 `#EBF0EA`、暗色 `#16352A`，
-行悬浮与选中复用对话列表胶囊 `#D5E2D5` / `#21463A`，行文字取 `#222723` / `#788F85`，
-选中文字取 `#0F1410` / `#62C9A8`。
+明暗判断优先读取 Antigravity 自身的 `body` class 与 `color-scheme`；`plugin://` iframe
+由 daemon 把主窗口当前模式写入 `__AG_FOREST_SKIN_FORCED_MODE__` 后跟随。
 
 ## 安装
 
+要求 Node.js 22+（使用全局 `WebSocket`）与带调试端口的 Antigravity。
+
 ```powershell
-pwsh ./install.ps1
+pwsh -File install.ps1
 ```
 
-手动方式：把 `theme/custom.css`、`theme/custom.js` 复制到
-`%USERPROFILE%\.gemini\antigravity\codex-theme\user\`，再在 `codex-theme` 目录执行
-`node install.mjs install`（或直接重启 Antigravity）。
+安装脚本会：
 
-## 为什么能扛住升级
+1. 复制 `skin/`、`daemon/` 与 `tools/verify-standalone.mjs` 到
+   `%LOCALAPPDATA%\AntigravityForestSkin\current`。
+2. 生成隐藏窗口启动器 `run-daemon.vbs`。
+3. 注册 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\AntigravityForestSkin`。
+4. 立即启动 daemon，并检查 `%APPDATA%\Antigravity\DevToolsActivePort`。
 
-皮肤只写进 `user/custom.css` 与 `user/custom.js`——这是 codex-theme 的官方扩展点，`core/` 升级不会覆盖它。
-皮肤状态挂在自有的 `html[data-ag-skin]` / `html[data-ag-skin-mode]` 上，不复用 core 的 `data-ag-preset`，
-因此 core 侧没有任何必须保留的改动。
+如果 Antigravity 的快捷方式还没有调试参数，用以下任一方式补上：
 
-`codex-theme` 升级后重跑一次 `install.ps1` 即可；即使不重跑，`user/` 里的两个文件通常也还在，皮肤会继续生效。
+```powershell
+# 自动给桌面/开始菜单/任务栏的 Antigravity 快捷方式追加参数
+pwsh -File install.ps1 -PatchShortcuts
+```
 
-## 切换
+或手动在快捷方式属性的“目标”末尾加：
 
-设置 → Codex 主题 → 外观，四选一（Codex 纯白 / 草墨石砚 / Codex 炭灰 / 幽林深色）。
+```
+ --remote-debugging-port=0
+```
 
-分组由 `custom.js` 注入到设置面板，core 没有这段 UI 时皮肤仍然工作，只是没有这个入口——改 `custom.js` 顶部的常量即可。
+重启 Antigravity 后 daemon 会自动发现端口，不需要再次安装。
+
+## 与 codex-theme 共存
+
+本插件不依赖 codex-theme，也不会修改它的文件。两者同时开启皮肤会重复注入，建议把
+`~/.gemini/antigravity/codex-theme/user/config.json` 的以下模块关掉：
+
+```json
+{
+  "modules": {
+    "theme": false,
+    "customCss": false,
+    "customJs": false
+  }
+}
+```
+
+中文、遥测、额度、活动视图等模块可以继续保留。修改后重启一次 codex-theme daemon，
+它会重新注入不带主题的样式；皮肤由本插件接管。
+
+如果只想验证独立插件，可临时停止 codex-theme daemon 并移除页面上的
+`#ag-codex-theme`、`#ag-user-custom-style`，皮肤仍然完整生效。
+
+## 热更新与切换
+
+daemon 每 800ms 检查 `skin.css` 与 `skin.js` 的修改时间，保存后自动重注入，不需要重启 Antigravity。
+
+皮肤入口在 Antigravity 的「系统设置 → 外观界面」卡片底部（日间皮肤 / 夜间皮肤），
+每行都有「默认」选项，选中后停用皮肤样式表并恢复 Antigravity 原生明暗配色。
+不再放在 Codex 主题设置面板。需要在运行时切换时，也可以在主窗口控制台执行：
 
 ```js
-const DEFAULT_LIGHT = 'meadow';
-const DEFAULT_DARK  = 'forest-night';
+// 查看当前状态
+window.__agForestSkin.get()
+
+// 切换到 Antigravity 原生配色
+window.__agForestSkin.set('light', 'default')
+window.__agForestSkin.set('dark', 'default')
+
+// 切换回皮肤（只有这两套）
+window.__agForestSkin.set('light', 'meadow')
+window.__agForestSkin.set('dark', 'forest-night')
+
+// 重新按宿主明暗应用
+window.__agForestSkin.refresh()
 ```
 
-默认值写在常量而不是读配置文件：Antigravity 的页面 origin 随调试端口变化，localStorage 会被隔离/清空，配置文件的 `preset` 又会被 core 归一化回 `codex-pure-white`，只有常量可靠。
+皮肤值同时写入 `localStorage` 的 `ag-skin-light` / `ag-skin-dark`，旧版设置可以直接沿用。
+
+## 验证
+
+Antigravity 运行且带调试端口时执行：
+
+```powershell
+npm run verify
+```
+
+脚本会通过 CDP 检查：
+
+1. 主窗口自有属性与暗色计算样式（`#082614` / `#1D4033`）。
+2. 移除 `#ag-codex-theme`、`#ag-user-custom-style` 后颜色仍由本插件提供。
+3. 临时切到亮色时草墨石砚变量生效（`#F4F7F2` / `#EBF0EA`）。
+4. `plugin://` iframe 跟随主窗口明暗。
+5. 页面 reload 后自动重新注入。
+
+验证过程会临时切换宿主亮色 class 并 reload 主窗口，执行前请先保存未保存内容。
 
 ## 字体
 
-`custom.css` 的字体引擎依赖本机已安装的字体，缺哪个就退到栈里的下一个：
+字体栈在 `skin/skin.css` 的字体引擎段：
 
-- `Anthropic Serif` / `Anthropic Mono` —— 正文与代码
-- `Sarasa UI SC`（更纱黑体 UI SC）—— 中文
-- `Google Sans Flex` —— 可选，未装则走 Sarasa
+- `Anthropic Serif` / `Anthropic Mono`：正文与代码
+- `Sarasa UI SC`（更纱黑体 UI SC）：中文
+- `Google Sans Flex`：可选
 
-Windows 下走防冻结字体栈：`--font-sans` 里剔除了 `AgSarasaUI` 与 SuperTTC 同义族名，避免每遇到新字号就重新阻塞加载字形。
-
-文件查看器的代码区单独使用 `Maple Mono NF CN` 14px / 18px 行高，覆盖 core 注入的
-SF Mono 12px（含行号）；聊天代码块与行内 pill 仍走 Anthropic Mono。
-
-字体引擎会清空 codex-theme 生成的 `#ag-user-fonts`，所以设置面板里的「字体设置」不再生效，字体以 `custom.css` 为准。
-
-## 与上游的差异
-
-不是为了好看而改，都是为了在本机成立：
-
-| 项 | 上游 | 这里 | 原因 |
-|---|---|---|---|
-| 宿主属性 | `data-ag-preset` / `data-ag-dark-preset` | `data-ag-skin` | 不跟 core 争 preset 归属 |
-| 正文 | 实际计算为无衬线（`--font-sans !important` 盖掉了 serif 规则） | 保留 `Anthropic Serif` | 迁移 @font-face 的显式要求 |
-| 侧栏底 | `#E9EDE9` | `#EBF0EA` | 与参考预览图的侧栏明度对齐 |
-| 主画布 | 纹理直接铺 | 纹理 + `multiply` 底色 `#FBFDFA` | 纹理不透明，只改 `--background` 不会变暗 |
-| 选中行文字 | 不变色 | `#2D593D`（暗色 `#62C9A8`） | 主题色 `#386B4B` 在胶囊底上只有 4.4:1；暗色取 Qoder mint |
-| 会话行 hover | Tailwind 类解析成中性灰 | `var(--sidebar-secondary)`（幽林深色 `#21463A`） | 对齐企业微信的 12 阶色差与选中层级 |
-
-## 窗口边框与标题栏按钮区
-
-Windows 的 1px 窗口边框不是网页画的，是 DWM 画的（Electron 的 `titleBarOverlay` 只管标题栏按钮区），
-CSS 改不到。`tools/window-border.ps1` 用 `DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR=34)` 直接改：
-
-标题栏右侧最小化/最大化/关闭按钮区的底色由 Electron 原生 overlay 绘制。`custom.js` 每次换肤后把
-它同步到 `--ag-titlebar-bg`（亮色 `#EBF0EA`、幽林 `#1D4033`）；custom.css 晚于脚本注入时用固定值
-兜底，并在 400ms 后补一次同步。
-
-| 皮肤 | 边框色 |
-|---|---|
-| 草墨石砚 | `#EBF0EA` |
-| 幽林深色 | `#16352A` |
-
-明暗靠 `PrintWindow` 抓窗口自身像素判断（取左侧侧栏 x=60,y=300），所以窗口被遮挡或在屏幕外也能判断，
-不依赖 CDP 端口。窗口重建后 HWND 会变，脚本常驻每 3 秒对一次。
-
-```powershell
-# 立刻生效一次
-pwsh -File tools/window-border.ps1 -Once
-
-# 注册开机自启（HKCU\...\Run，隐藏窗口）
-pwsh -File tools/install-startup.ps1
-
-# 取消
-pwsh -File tools/install-startup.ps1 -Uninstall
-```
-
-不注册自启时，重启后边框会回到系统默认（白色）——网页部分的皮肤不受影响。
+文件查看器代码区固定 `Maple Mono NF CN` 14px / 18px 行高，行号同步。
+如果机器未安装对应字体，会按栈顺序回退。
 
 ## 文件结构
 
-`custom.css` 按段组织，改哪段看注释编号：
+```
+antigravity-codex-skin/
+├─ install.ps1                 安装到 LOCALAPPDATA 并注册自启动
+├─ uninstall.ps1               停止 daemon、移除自启动与安装目录
+├─ package.json
+├─ skin/
+│  ├─ skin.css                 两套皮肤的完整样式
+│  └─ skin.js                  frame 属性、标题栏同步、概览菜单打标
+├─ daemon/
+│  └─ forest-skin.mjs          CDP 发现、注入、热更新、PID 管理
+├─ theme/                      旧版来源，供 codex-theme/user 兼容对照；新安装不使用
+└─ tools/
+   ├─ verify-standalone.mjs     CDP 运行时校验（主窗口 / iframe / 亮暗 / 刷新）
+   ├─ window-border.ps1        Windows DWM 1px 窗口边框（可选）
+   ├─ window-border.vbs
+   ├─ install-startup.ps1      窗口边框自启（可选，与本插件 daemon 无关）
+   └─ patch-amark-theme.ps1    Amark 插件 iframe 调色板补丁（可选）
+```
 
-1. 字体引擎（@font-face、字体栈、win32 字重补偿、字重阶梯、正文 serif）
-2. 草墨石砚
-3. 幽林深色
-4. 指标胶囊皮肤变体
-5. 字体盾（压过 core 的字体规则）
-6. 上游补齐规则（输入框 1px 蜡封线、行高、字重）
-7. 兼容补丁（表格表头、滚动按钮、设置界面变量、侧栏三态）
+`daemon/forest-skin.mjs` 刻意不叫 `daemon.mjs`：codex-theme 的旧实例扫描会把路径中含
+`antigravity...\daemon.mjs` 的 Node 进程当成自己的 daemon 终止，改名后两者互不影响。
 
-## 说明
+## 卸载
 
-- 只在 Windows + Antigravity 2.x 上验证过。
-- Amark 面板的暗色底由 `tools/patch-amark-theme.ps1` 落到插件文件，插件升级后需重跑。
-- 滚动到底部按钮用了 `backdrop-filter` 液态玻璃，Electron 关闭合成时会退化成半透明纯色。
-- 参考图底部那条橙红 `#D84A2F` 在 DOM 里查不到，属于 Electron 层，未处理。
+```powershell
+pwsh -File uninstall.ps1
+```
+
+只停止本插件 daemon、移除 `AntigravityForestSkin` 自启动项并删除
+`%LOCALAPPDATA%\AntigravityForestSkin`。工作区源码、codex-theme 配置与 Antigravity 安装包都不会被改动。
+卸载后重启 Antigravity 恢复原生主题。
+
+## 常见问题
+
+**页面没有变化**
+
+查看 `%LOCALAPPDATA%\AntigravityForestSkin\current\daemon.log`。若日志没有 `CDP port`，说明
+Antigravity 没有以 `--remote-debugging-port=0` 启动；若日志有 `CDP port` 但没有
+`injected page`，检查是否有其它主题插件在覆盖样式。
+
+**窗口按钮颜色不对**
+
+标题栏按钮区由 Electron `titleBarOverlay` 绘制，`skin.js` 会在每次明暗变化时读取
+`--ag-titlebar-bg` 与 `--foreground` 同步。若仍不一致，确认 Antigravity 暴露了
+`window.electronNative.setTitleBarOverlay`。
+
+**Amark 面板仍是旧色**
+
+Amark 跑在跨域 iframe 中，本插件会单独 attach `plugin://` target 注入样式；如果 Amark
+自身的内联调色板仍占优，运行 `tools/patch-amark-theme.ps1` 后重开面板。

@@ -1,0 +1,174 @@
+/**
+ * 独立皮肤运行时校验：主窗口、plugin:// iframe、刷新后自动注入。
+ *
+ * 用法：
+ *   node tools/verify-standalone.mjs [cdpPort]
+ * 未传端口时读取 %APPDATA%\Antigravity\DevToolsActivePort。
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+
+function resolvePort() {
+  if (process.argv[2]) return Number(process.argv[2]);
+  const file = path.join(process.env.APPDATA || '', 'Antigravity', 'DevToolsActivePort');
+  const lines = fs.readFileSync(file, 'utf8').trim().split(/\r?\n/);
+  return Number(lines[0]);
+}
+
+class Cdp {
+  constructor(url) {
+    this.url = url;
+    this.id = 0;
+    this.pending = new Map();
+    this.events = new Map();
+  }
+
+  async open() {
+    this.ws = new WebSocket(this.url);
+    await new Promise((resolve, reject) => {
+      this.ws.addEventListener('open', resolve, { once: true });
+      this.ws.addEventListener('error', reject, { once: true });
+    });
+    this.ws.addEventListener('message', (event) => {
+      const message = JSON.parse(event.data);
+      if (message.id && this.pending.has(message.id)) {
+        this.pending.get(message.id)(message);
+        this.pending.delete(message.id);
+        return;
+      }
+      const listeners = this.events.get(message.method);
+      if (listeners) {
+        for (const listener of listeners.splice(0)) listener(message.params);
+      }
+    });
+  }
+
+  send(method, params = {}) {
+    const id = ++this.id;
+    return new Promise((resolve) => {
+      this.pending.set(id, resolve);
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+
+  once(method) {
+    return new Promise((resolve) => {
+      const listeners = this.events.get(method) || [];
+      listeners.push(resolve);
+      this.events.set(method, listeners);
+    });
+  }
+
+  async evaluate(expression) {
+    const response = await this.send('Runtime.evaluate', {
+      expression,
+      awaitPromise: true,
+      returnByValue: true
+    });
+    if (response.result?.exceptionDetails) {
+      throw new Error(response.result.exceptionDetails.text || 'evaluate failed');
+    }
+    return response.result?.result?.value;
+  }
+
+  close() {
+    this.ws.close();
+  }
+}
+
+const PROBE = `(() => {
+  const root = document.documentElement;
+  const style = getComputedStyle(root);
+  const api = window.__agForestSkin;
+  return {
+    url: location.href,
+    title: document.title,
+    os: root.getAttribute('data-ag-os'),
+    skin: root.getAttribute('data-ag-skin'),
+    mode: root.getAttribute('data-ag-skin-mode'),
+    forcedMode: window.__AG_FOREST_SKIN_FORCED_MODE__ || null,
+    styleTag: !!document.getElementById('ag-forest-skin-style'),
+    foreignThemeTags: {
+      codexTheme: !!document.getElementById('ag-codex-theme'),
+      userCustom: !!document.getElementById('ag-user-custom-style')
+    },
+    codexThemeHasSkinColors: (() => {
+      const node = document.getElementById('ag-codex-theme');
+      return !!node && /#082614|#1D4033|ag-forest-skin/i.test(node.textContent || '');
+    })(),
+    preset: root.getAttribute('data-ag-preset'),
+    themeMode: root.getAttribute('data-ag-theme-mode'),
+    bodyBg: getComputedStyle(document.body).backgroundColor,
+    background: style.getPropertyValue('--background').trim(),
+    sidebar: style.getPropertyValue('--sidebar').trim(),
+    titlebar: style.getPropertyValue('--ag-titlebar-bg').trim(),
+    api: !!api && typeof api.get === 'function',
+    state: api && typeof api.get === 'function' ? api.get() : null
+  };
+})()`;
+
+const port = resolvePort();
+const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+const main =
+  targets.find((target) => target.type === 'page' && target.title === 'Antigravity') ||
+  targets.find((target) => target.type === 'page' && target.url.startsWith('https://127.0.0.1:'));
+const frame = targets.find((target) => target.type === 'iframe' && target.url.startsWith('plugin://'));
+
+if (!main) {
+  console.error(`未找到 Antigravity 主页面，CDP 端口 ${port}`);
+  process.exit(1);
+}
+
+const mainCdp = new Cdp(main.webSocketDebuggerUrl);
+await mainCdp.open();
+const before = await mainCdp.evaluate(PROBE);
+
+// 直接移除其它主题插件的样式标签，确认皮肤颜色完全由本插件提供。
+const standalone = await mainCdp.evaluate(`(() => {
+  document.getElementById('ag-codex-theme')?.remove();
+  document.getElementById('ag-user-custom-style')?.remove();
+  return ${PROBE};
+})()`);
+
+// 临时切到亮色宿主 class，确认草墨石砚变量仍完整；随后 reload 恢复宿主状态。
+const light = await mainCdp.evaluate(`(() => {
+  const body = document.body;
+  body.classList.remove('dark', 'theme-dark', 'dark-theme');
+  body.classList.add('light');
+  window.__agForestSkin.refresh();
+  return new Promise((resolve) => setTimeout(() => resolve(${PROBE}), 2000));
+})()`);
+
+let iframe = null;
+if (frame) {
+  const frameCdp = new Cdp(frame.webSocketDebuggerUrl);
+  await frameCdp.open();
+  iframe = await frameCdp.evaluate(PROBE);
+  frameCdp.close();
+}
+
+const reloaded = mainCdp.once('Page.loadEventFired');
+await mainCdp.send('Page.enable');
+await mainCdp.send('Page.reload', { ignoreCache: true });
+await Promise.race([reloaded, new Promise((resolve) => setTimeout(resolve, 8000))]);
+await new Promise((resolve) => setTimeout(resolve, 1800));
+const after = await mainCdp.evaluate(PROBE);
+mainCdp.close();
+
+const checks = {
+  mainStyle: before.styleTag,
+  mainOwnAttributes: before.skin === 'forest-night' || before.skin === 'meadow',
+  foreignTagsDoNotProvideSkin: !before.codexThemeHasSkinColors,
+  worksWithoutForeignTags: standalone.styleTag && standalone.background === before.background,
+  lightSkin: light.skin === 'meadow' && light.background === '#F4F7F2',
+  mainDarkColors:
+    before.mode !== 'dark' ||
+    (before.background === '#082614' && before.sidebar === '#1D4033'),
+  iframeStyle: !frame || iframe?.styleTag === true,
+  iframeFollowsMode: !frame || iframe?.mode === light.mode,
+  reloadKeepsSkin: after.styleTag && after.skin === before.skin,
+  reloadRestoresMode: after.mode === before.mode
+};
+
+console.log(JSON.stringify({ port, before, standalone, light, iframe, after, checks }, null, 2));
+if (Object.values(checks).some((value) => !value)) process.exit(1);

@@ -1,0 +1,17 @@
+{
+  "name": "antigravity-forest-skin",
+  "version": "1.0.0",
+  "private": true,
+  "description": "幽林深色 / 草墨石砚 · Antigravity 独立主题插件",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node daemon/forest-skin.mjs",
+    "once": "node daemon/forest-skin.mjs --once",
+    "verify": "node tools/verify-standalone.mjs",
+    "install-skin": "pwsh -NoProfile -ExecutionPolicy Bypass -File install.ps1",
+    "uninstall-skin": "pwsh -NoProfile -ExecutionPolicy Bypass -File uninstall.ps1"
+  }
+}

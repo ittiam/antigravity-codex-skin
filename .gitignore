@@ -1,2 +1,5 @@
 .DS_Store
 Thumbs.db
+daemon.log
+daemon.err.log
+daemon.pid
