@@ -1544,6 +1544,45 @@ html[data-ag-skin="forest-night"] body[data-agy-theme][data-newux-theme="onyx"].
   box-shadow: none !important;
 }
 
+/* 活动视图（Ctrl+Alt+U）选中卡片：app 默认是中性灰 #353535，
+   与对话列表选中胶囊的 #18362E 不一致。 */
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) .ag-av-card[data-selected="true"] {
+  background-color: var(--sidebar-secondary) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+
+/* 文字层级对齐对话列表选中项：标题主题绿，工作区/摘要依次降级。
+   标题需要带 #ag-activity-view，才能压过主题组件里同样带 ID 的白色 !important。 */
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #ag-activity-view .ag-av-card[data-selected="true"] .ag-av-title {
+  color: var(--ag-sidebar-selected-fg) !important;
+  -webkit-text-fill-color: var(--ag-sidebar-selected-fg) !important;
+}
+
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #ag-activity-view .ag-av-card .ag-av-workspace {
+  color: var(--ag-sidebar-row-fg) !important;
+}
+
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #ag-activity-view .ag-av-card :is(.ag-av-secondary, .ag-av-preview) {
+  color: var(--ag-sidebar-header-fg) !important;
+}
+
 /* 输入框：单层卡片 + 2px 蜡封线（覆盖 20-dark-codex 的 #262626 托盘与 1px 描边） */
 :is(html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body, html[data-ag-skin="forest-night"] body.dark, html[data-ag-skin="forest-night"] body.theme-dark) :is(#antigravity\.agentSidePanelInputBox, [id="antigravity.agentSidePanelInputBox"], .surface-composer, .surface-composer.bg-card-border) {
   padding: 0 !important;
@@ -2400,13 +2439,25 @@ html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body .agy-dialog .b
 }
 
 /* 会话行内部的标题链接也带 .agy-button-custom，会被上面的导航 hover 规则刷成 #2B3731，
-   盖住整行底色；悬浮时让链接透明，由行自身提供选中同款背景。 */
+   盖住整行底色；悬浮时让链接透明，由行自身提供选中同款背景。
+   多加 .bg-sidebar 一级是为了压过上面第 8 节导航 hover 规则的 :hover/:not 特异性。 */
 :is(
   html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
   html[data-ag-skin="forest-night"] body.dark,
   html[data-ag-skin="forest-night"] body.theme-dark
-) #root .agy-sidebar-row:hover :is(a.agy-button-custom, button.agy-button-custom) {
+) #root .bg-sidebar .agy-sidebar-row:hover :is(a.agy-button-custom, button.agy-button-custom) {
   background-color: transparent !important;
+}
+
+/* 8.0 会话行右侧操作区遮罩：app 给每行写了内联 --row-bg，并用更高优先级的 !important
+   嵌套声明把悬浮时的变量改回 --sidebar-muted，遮罩会与 #18362E 行底脱节成灰块。
+   这里直接按悬浮/选中行共同的 #18362E 重绘渐变，让归档、置顶、更多按钮融入行背景。 */
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #root .agy-sidebar-row .agy-row-actions::before {
+  background: linear-gradient(to right, transparent 0%, var(--sidebar-secondary) 25%) !important;
 }
 
 /* 8.1 设置面板分段控件对齐 Antigravity 原生分段按钮（发送消息 Enter / Ctrl+Enter）：
@@ -2531,4 +2582,305 @@ html[data-ag-skin="forest-night"]:has([data-testid="overview-panel-row-plugins"]
 ) #root [data-testid="new-conversation-button"].agy-button-custom:hover :is(span, svg) {
   /* 6. 的侧栏 truncate 规则给标签单独设了白色，需要一起提成主题色。 */
   color: #62C9A8 !important;
+}
+
+/* 8.6 统一所有下拉/弹出菜单：概览「更多」、标题栏「更多」、插件可见性、项目选项、
+    模型与权限选择器等。底色与边框对齐概览面板（--sidebar / --sidebar-border），
+    菜单项悬浮沿用左侧会话项的选中底，避免落在灰色 --card 上。
+    选择器叠加 .agy-overlay.surface-glass.bg-card 是为了压过上面第 3 节 --card 的 !important。 */
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) :is(
+  [role="menu"].agy-overlay.surface-glass.bg-card,
+  [role="listbox"].agy-overlay.surface-glass.bg-card,
+  [data-select-popup].agy-overlay.surface-glass.bg-card,
+  [data-slot="dropdown-menu-content"].agy-overlay.surface-glass,
+  [data-slot="select-content"].agy-overlay.surface-glass
+) {
+  background-color: var(--sidebar) !important;
+  border-color: var(--sidebar-border) !important;
+  color: #EAF3EF !important;
+}
+
+/* base-ui 的 select 是「data-select-popup 外壳 + 内层 listbox」双层铺底，
+   内层再铺一次 --card 会盖住外壳；让内层透明，边框交给外壳单层绘制。 */
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) [data-select-popup].agy-overlay.surface-glass.bg-card [role="listbox"] {
+  background-color: transparent !important;
+  border-color: transparent !important;
+}
+
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) :is([role="menu"], [role="listbox"], [data-slot="dropdown-menu-content"], [data-slot="select-content"]) [role="separator"] {
+  background-color: var(--sidebar-border) !important;
+}
+
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) :is([role="menu"], [role="listbox"], [data-slot="dropdown-menu-content"], [data-slot="select-content"]) :is(.agy-overlay-item, [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"]):is(:hover, :focus-visible, [data-highlighted]) {
+  background-color: var(--sidebar-secondary) !important;
+  color: #EAF3EF !important;
+}
+
+/* 8.7 活动视图筛选菜单：组件默认是 #2B2B2B 中性灰，与侧栏浮层不同步。 */
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #ag-activity-options-menu {
+  background-color: var(--sidebar) !important;
+  border-color: var(--sidebar-border) !important;
+  color: #EAF3EF !important;
+}
+
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #ag-activity-options-menu :is(.ag-av-menu-head, .ag-av-menu-head > span) {
+  color: var(--ag-sidebar-row-fg) !important;
+}
+
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #ag-activity-options-menu :is(.ag-av-menu-item:hover:not(:disabled), .ag-av-menu-reset:hover) {
+  background-color: var(--sidebar-secondary) !important;
+  color: #EAF3EF !important;
+}
+
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #ag-activity-options-menu :is(.ag-av-menu-sep) {
+  background-color: var(--sidebar-border) !important;
+}
+
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #ag-activity-options-menu .ag-av-menu-check {
+  color: #62C9A8 !important;
+}
+
+/* 8.8 搜索弹窗（对话管理 / Ctrl+K）：外壳是 --card，内层 listbox 再铺一次 --card，
+   两层都要处理，否则只改外壳仍会被内层灰底盖住。 */
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) [data-testid="fastpick"].agy-fastpick.surface-glass {
+  background-color: var(--sidebar) !important;
+  border-color: var(--sidebar-border) !important;
+}
+
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+     html[data-ag-skin="forest-night"] body.theme-dark
+) [data-testid="fastpick"].agy-fastpick.surface-glass [role="listbox"] {
+  background-color: transparent !important;
+}
+
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) [data-testid="fastpick"] > .border-t {
+  border-color: var(--sidebar-border) !important;
+}
+
+/* 8.9 亮色（草墨石砚）同步 8.6–8.8 的浮层与活动视图：
+   深色把浮层底对齐概览面板（--sidebar）、项悬浮对齐左侧选中项（--sidebar-secondary），
+   亮色沿用同一组语义变量，保证两套皮肤层级语言一致。 */
+:is(
+  html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark):not(.theme-dark)
+) :is(
+  [role="menu"].agy-overlay.surface-glass.bg-card,
+  [role="listbox"].agy-overlay.surface-glass.bg-card,
+  [data-select-popup].agy-overlay.surface-glass.bg-card,
+  [data-slot="dropdown-menu-content"].agy-overlay.surface-glass,
+  [data-slot="select-content"].agy-overlay.surface-glass
+) {
+  background-color: var(--sidebar) !important;
+  border-color: var(--sidebar-border) !important;
+  color: var(--ag-sidebar-fg) !important;
+}
+
+:is(
+  html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark):not(.theme-dark)
+) [data-select-popup].agy-overlay.surface-glass.bg-card [role="listbox"] {
+  background-color: transparent !important;
+  border-color: transparent !important;
+}
+
+:is(
+  html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark):not(.theme-dark)
+) :is([role="menu"], [role="listbox"], [data-slot="dropdown-menu-content"], [data-slot="select-content"]) [role="separator"] {
+  background-color: var(--sidebar-border) !important;
+}
+
+:is(
+  html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark):not(.theme-dark)
+) :is([role="menu"], [role="listbox"], [data-slot="dropdown-menu-content"], [data-slot="select-content"]) :is(.agy-overlay-item, [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"]):is(:hover, :focus-visible, [data-highlighted]) {
+  background-color: var(--sidebar-secondary) !important;
+  color: var(--ag-sidebar-fg) !important;
+}
+
+/* 概览面板行悬浮与左侧会话选中项同底（7.6 的 --sidebar-muted 与选中项仍差一档）。 */
+:is(
+  html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark):not(.theme-dark)
+) #root [data-testid^="overview-panel-row-"]:is(:hover, :focus-visible) {
+  background-color: var(--sidebar-secondary) !important;
+  color: var(--ag-sidebar-fg) !important;
+}
+
+/* 活动视图选中卡片：原生中性灰 #EFEFEF → 与对话列表选中胶囊同底；
+   标题取选中行主题绿 #2D593D，工作区/摘要按侧栏文字层级降级。 */
+:is(
+  html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark):not(.theme-dark)
+) .ag-av-card[data-selected="true"] {
+  background-color: var(--sidebar-secondary) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+
+:is(
+  html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark):not(.theme-dark)
+) #ag-activity-view .ag-av-card[data-selected="true"] .ag-av-title {
+  color: #2D593D !important;
+  -webkit-text-fill-color: #2D593D !important;
+}
+
+:is(
+  html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark):not(.theme-dark)
+) #ag-activity-view .ag-av-card .ag-av-workspace {
+  color: var(--ag-sidebar-row-fg) !important;
+}
+
+:is(
+  html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark):not(.theme-dark)
+) #ag-activity-view .ag-av-card :is(.ag-av-secondary, .ag-av-preview) {
+  color: var(--ag-sidebar-header-fg) !important;
+}
+
+/* 活动视图筛选菜单：原生 #FCFEFB 白卡，与侧栏浮层不同步。 */
+:is(
+  html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark):not(.theme-dark)
+) #ag-activity-options-menu {
+  background-color: var(--sidebar) !important;
+  border-color: var(--sidebar-border) !important;
+  color: var(--ag-sidebar-fg) !important;
+}
+
+:is(
+  html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark):not(.theme-dark)
+) #ag-activity-options-menu :is(.ag-av-menu-head, .ag-av-menu-head > span) {
+  color: var(--ag-sidebar-row-fg) !important;
+}
+
+:is(
+  html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark):not(.theme-dark)
+) #ag-activity-options-menu :is(.ag-av-menu-item:hover:not(:disabled), .ag-av-menu-reset:hover) {
+  background-color: var(--sidebar-secondary) !important;
+  color: var(--ag-sidebar-fg) !important;
+}
+
+:is(
+  html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark):not(.theme-dark)
+) #ag-activity-options-menu :is(.ag-av-menu-sep) {
+  background-color: var(--sidebar-border) !important;
+}
+
+:is(
+  html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark):not(.theme-dark)
+) #ag-activity-options-menu .ag-av-menu-check {
+  color: #2D593D !important;
+}
+
+/* 搜索弹窗（对话管理 / Ctrl+K）：外壳与内层 listbox 双层铺底，内层需透明。 */
+:is(
+  html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark):not(.theme-dark)
+) [data-testid="fastpick"].agy-fastpick.surface-glass {
+  background-color: var(--sidebar) !important;
+  border-color: var(--sidebar-border) !important;
+}
+
+:is(
+  html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark):not(.theme-dark)
+) [data-testid="fastpick"].agy-fastpick.surface-glass [role="listbox"] {
+  background-color: transparent !important;
+}
+
+:is(
+  html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark):not(.theme-dark)
+) [data-testid="fastpick"] > .border-t {
+  border-color: var(--sidebar-border) !important;
+}
+
+/* 8.10 活动视图开关选中态与新建对话悬浮统一到主题绿。
+   开关原生走蓝色强调（rgba(43,127,255,.14) / #2B7FFF），与整套绿色皮肤割裂；
+   新建对话的 6.10 悬浮只换了 --sidebar-muted 底，文字与描边仍是中性色。
+   深色对应 8.5 的主题色胶囊，亮色按同一关系取浅绿底 + --primary 文字/描边。 */
+:is(
+  html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark):not(.theme-dark)
+) #ag-activity-toggle-btn[data-active="true"] {
+  background-color: color-mix(in srgb, var(--color-green-400) 22%, var(--sidebar)) !important;
+  border-color: color-mix(in srgb, var(--primary) 50%, transparent) !important;
+  color: var(--primary) !important;
+}
+
+:is(
+  html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark):not(.theme-dark)
+) #root [data-testid="new-conversation-button"].agy-button-custom:hover {
+  background-color: color-mix(in srgb, var(--color-green-400) 22%, var(--sidebar)) !important;
+  border-color: color-mix(in srgb, var(--primary) 50%, transparent) !important;
+  color: var(--primary) !important;
+}
+
+:is(
+  html[data-ag-skin="meadow"]:not([data-ag-theme-mode="dark"]) body:not(.dark):not(.theme-dark)
+) #root [data-testid="new-conversation-button"].agy-button-custom:hover :is(span, svg) {
+  color: var(--primary) !important;
+}
+
+/* 深色同步：活动视图开关同样由蓝色强调回到 mint 绿。 */
+:is(
+  html[data-ag-skin="forest-night"][data-ag-theme-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #ag-activity-toggle-btn[data-active="true"] {
+  background-color: rgba(98, 201, 168, 0.14) !important;
+  border-color: rgba(98, 201, 168, 0.35) !important;
+  color: #62C9A8 !important;
+}
+
+/* 9. Tooltip 统一为黑底白字：原生提示条本就是 #181818 / #FFF，
+   但 .compact-tooltip（系统设置、搜索会话、切换侧边面板等）走的是 bg-card 白卡。
+   快捷键文本原本用 opacity-50 压暗，黑底上改为 72% 白，保持次级层级。 */
+html[data-ag-skin] :is([role="tooltip"], .compact-tooltip) {
+  background-color: #181818 !important;
+  background-image: none !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  color: #FFFFFF !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+html[data-ag-skin] :is([role="tooltip"], .compact-tooltip) :is(.ml-1.opacity-50, .ml-1.text-muted-foreground) {
+  opacity: 1 !important;
+  color: rgba(255, 255, 255, 0.72) !important;
 }
