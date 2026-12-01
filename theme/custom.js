@@ -68,18 +68,24 @@
   }
 
   let lastKey = '';
+  let titleBarTimer = 0;
   // 窗口右上角的最小化/最大化/关闭按钮由 Electron titleBarOverlay 绘制，
   // core 只在 preset/mode 变化时重算，皮肤切换它也保持旧色（如 Codex 纯白的 #F9F9F9），
-  // 与皮肤标题栏割裂，所以每次换皮肤后主动重设一次。
+  // 与皮肤标题栏割裂。这里取皮肤自己的 --ag-titlebar-bg；custom.css 可能晚于本脚本注入，
+  // 首帧读不到变量时用各皮肤的固定值兜底，并在 apply 后补一次延迟同步。
   function syncTitleBar() {
     try {
       const native = window.electronNative;
       if (!native || typeof native.setTitleBarOverlay !== 'function') return;
-      const cs = getComputedStyle(document.body);
-      const color = cs.getPropertyValue('--sidebar').trim();
-      const symbolColor = cs.getPropertyValue('--foreground').trim();
-      if (!color) return;
-      native.setTitleBarOverlay({ color, symbolColor: symbolColor || '#000000' });
+      const darkMode = isDark();
+      const skin = darkMode ? dark : light;
+      const cs = getComputedStyle(document.documentElement);
+      const fallback = darkMode
+        ? (skin === 'forest-night' ? '#1D4033' : '#131313')
+        : (skin === 'meadow' ? '#EBF0EA' : '#F9F9F9');
+      const color = cs.getPropertyValue('--ag-titlebar-bg').trim() || fallback;
+      const symbolColor = cs.getPropertyValue('--foreground').trim() || (darkMode ? '#EAF3EF' : '#141614');
+      native.setTitleBarOverlay({ color, symbolColor, height: 30 });
     } catch (e) {}
   }
 
@@ -92,6 +98,8 @@
     html.setAttribute('data-ag-skin', skin);
     html.setAttribute('data-ag-skin-mode', darkMode ? 'dark' : 'light');
     syncTitleBar();
+    if (titleBarTimer) clearTimeout(titleBarTimer);
+    titleBarTimer = setTimeout(syncTitleBar, 400);
   }
 
   const observer = new MutationObserver(() => apply());
@@ -250,6 +258,7 @@
     ctx.onCleanup(() => {
       try { observer.disconnect(); } catch (e) {}
       if (bodyWatch) clearInterval(bodyWatch);
+      if (titleBarTimer) clearTimeout(titleBarTimer);
       if (headObserver) headObserver.disconnect();
       document.removeEventListener('click', onSkinClick);
       document.removeEventListener('pointerdown', tagOverviewMenu, true);
