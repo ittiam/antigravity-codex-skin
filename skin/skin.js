@@ -180,6 +180,73 @@
     if (el && el.textContent) el.textContent = '';
   }
 
+  /* 文件预览的语法高亮走宿主自带的 Prism，但 prism_bundle.js 只注册了 markup、
+     javascript、css 等常用语法，.vue 会退化成纯文本。这里在 Prism 就绪后补注册
+     Vue 单文件组件语法：模板复用 markup；<script> 按 lang 选 TypeScript 或
+     JavaScript；<style> 走 CSS；{{ }} 插值单独成 token。 */
+  const VUE_SYNTAX_FLAG = '__agForestSkinVueSyntax';
+  let vueSyntaxTimer = 0;
+
+  function installVueSyntax() {
+    if (window[VUE_SYNTAX_FLAG]) return true;
+    const Prism = window.Prism;
+    const langs = Prism && Prism.languages;
+    if (!langs || !langs.markup || !langs.javascript || !langs.css) return false;
+    if (typeof langs.extend !== 'function' || typeof langs.insertBefore !== 'function') return false;
+
+    const inline = {};
+    if (langs.typescript) {
+      inline['script-ts'] = {
+        pattern: /(<script\b[^>]*\blang\s*=\s*["']?(?:ts|tsx)["']?[^>]*>)[\s\S]*?(?=<\/script>)/i,
+        lookbehind: true,
+        greedy: true,
+        inside: langs.typescript,
+        alias: 'language-typescript'
+      };
+    }
+    inline.script = {
+      pattern: /(<script\b[^>]*>)[\s\S]*?(?=<\/script>)/i,
+      lookbehind: true,
+      greedy: true,
+      inside: langs.javascript,
+      alias: 'language-javascript'
+    };
+    inline.style = {
+      pattern: /(<style\b[^>]*>)[\s\S]*?(?=<\/style>)/i,
+      lookbehind: true,
+      greedy: true,
+      inside: langs.css,
+      alias: 'language-css'
+    };
+
+    langs.vue = langs.extend('markup', {});
+    // insertBefore 会用新对象替换 langs.vue，插入后必须重新取引用。
+    langs.insertBefore('vue', 'tag', inline);
+    langs.vue.interpolation = {
+      pattern: /\{\{[\s\S]*?\}\}/,
+      greedy: true,
+      inside: {
+        'interpolation-punctuation': { pattern: /^\{\{|\}\}$/, alias: 'punctuation' },
+        expression: { pattern: /[\s\S]+/, inside: langs.javascript }
+      }
+    };
+    window[VUE_SYNTAX_FLAG] = true;
+    return true;
+  }
+
+  // document_start 注入时 Prism 还没加载（prism_bundle.js 是 defer），轮询到就绪为止。
+  function scheduleVueSyntax() {
+    if (!isTopFrame || vueSyntaxTimer || installVueSyntax()) return;
+    let tries = 0;
+    vueSyntaxTimer = setInterval(() => {
+      if (installVueSyntax() || ++tries > 400) {
+        clearInterval(vueSyntaxTimer);
+        vueSyntaxTimer = 0;
+      }
+    }, 50);
+  }
+  scheduleVueSyntax();
+
   const observer = new MutationObserver(() => apply());
   observer.observe(root, {
     attributes: true,
@@ -354,6 +421,7 @@
     } catch (e) {}
     if (bodyWatch) clearInterval(bodyWatch);
     if (headObserver) headObserver.disconnect();
+    if (vueSyntaxTimer) clearInterval(vueSyntaxTimer);
     if (titleBarTimer) clearTimeout(titleBarTimer);
     if (appearanceTimer) clearTimeout(appearanceTimer);
     if (mq && mq.removeEventListener) mq.removeEventListener('change', apply);
