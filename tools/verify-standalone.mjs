@@ -107,6 +107,24 @@ const PROBE = `(() => {
   };
 })()`;
 
+const AMARK_PROBE = `(() => {
+  const root = document.documentElement;
+  const style = getComputedStyle(root);
+  return {
+    title: document.title,
+    marker: root.getAttribute('data-ag-amark'),
+    theme: root.getAttribute('data-theme'),
+    darkClass: root.classList.contains('dark'),
+    styleTag: !!document.getElementById('ag-forest-amark-style'),
+    bgPrimary: style.getPropertyValue('--bg-primary').trim(),
+    borderPrimary: style.getPropertyValue('--border-primary').trim(),
+    editorBg: document.querySelector('.vmark-editor-stage')
+      ? getComputedStyle(document.querySelector('.vmark-editor-stage')).backgroundColor
+      : null,
+    hasProseMirror: !!document.querySelector('.ProseMirror')
+  };
+})()`;
+
 const port = resolvePort();
 const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
 const main =
@@ -147,6 +165,20 @@ if (frame) {
   frameCdp.close();
 }
 
+let amark = null;
+for (const target of targets.filter(
+  (item) => item.type === 'iframe' && item.url.startsWith('blob:')
+)) {
+  const frameCdp = new Cdp(target.webSocketDebuggerUrl);
+  await frameCdp.open();
+  const probe = await frameCdp.evaluate(AMARK_PROBE);
+  frameCdp.close();
+  if (probe?.title === 'Amark') {
+    amark = probe;
+    break;
+  }
+}
+
 const reloaded = mainCdp.once('Page.loadEventFired');
 await mainCdp.send('Page.enable');
 await mainCdp.send('Page.reload', { ignoreCache: true });
@@ -166,9 +198,14 @@ const checks = {
     (before.background === '#082614' && before.sidebar === '#1D4033'),
   iframeStyle: !frame || iframe?.styleTag === true,
   iframeFollowsMode: !frame || iframe?.mode === light.mode,
+  amarkStyle:
+    !amark ||
+    (amark.marker === '' &&
+      amark.styleTag === true &&
+      amark.bgPrimary === (before.mode === 'dark' ? '#082614' : '#F4F7F2')),
   reloadKeepsSkin: after.styleTag && after.skin === before.skin,
   reloadRestoresMode: after.mode === before.mode
 };
 
-console.log(JSON.stringify({ port, before, standalone, light, iframe, after, checks }, null, 2));
+console.log(JSON.stringify({ port, before, standalone, light, iframe, amark, after, checks }, null, 2));
 if (Object.values(checks).some((value) => !value)) process.exit(1);

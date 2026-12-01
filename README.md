@@ -18,7 +18,7 @@
 强调绿 `#62C9A8`，边框 `#2E5142`。
 
 两套皮肤同时覆盖系统设置、概览与更多菜单、对话列表、活动视图、工具提示、Markdown 预览、
-蜂群协作面板以及 Amark 插件 iframe 的滚动条与调色板。
+蜂群协作面板，以及 Amark MCP App iframe 的调色板、滚动条与 Markdown 分隔线。
 
 ## 工作原理
 
@@ -26,21 +26,28 @@
 Antigravity (--remote-debugging-port=0)
         │  DevToolsActivePort
         ▼
-daemon/forest-skin.mjs ── /json/list ──► 主窗口 page + plugin:// iframe
+daemon/forest-skin.mjs ── /json/list ──► 主窗口 page + plugin:// / blob: iframe
         │
         ├─ Page.addScriptToEvaluateOnNewDocument  新文档自动注入
         └─ Runtime.evaluate                        当前文档立即注入
 ```
 
-注入内容只有两件事：
+注入内容分三类：
 
 1. `skin/skin.css`：完整的两套皮肤，所有颜色变量自带 `!important`，不依赖任何主题插件的基座样式。
 2. `skin/skin.js`：只维护自有属性 `data-ag-os`、`data-ag-skin`、`data-ag-skin-mode`，
    不读写 `data-ag-preset` / `data-ag-theme-mode`，因此不会被其它主题插件的清理逻辑干扰。
    CSS 选择器同样只匹配自有属性，不要求 codex-theme 安装或运行。
+3. `skin/amark.css` + `skin/amark.js`：Amark 是 MCP App 的 `blob:` iframe，target 标题在
+   加载时不稳定。daemon 会对所有非 `plugin://` iframe 注入识别脚本，只有页面标题或
+   `vmark` 根结构确认是 Amark 时，才打上 `data-ag-amark` 并挂载样式。
 
 明暗判断优先读取 Antigravity 自身的 `body` class 与 `color-scheme`；`plugin://` iframe
 由 daemon 把主窗口当前模式写入 `__AG_FOREST_SKIN_FORCED_MODE__` 后跟随。
+
+Amark 样式只依赖它的公共调色板变量（`--bg-primary`、`--border-primary` 等）与
+`vmark` / `ProseMirror` 结构，不再改写 `~/.gemini/config/plugins/amark/ui/app.html`。
+因此 Amark 升级覆盖自身文件后，只要插件结构没有变化，daemon 就会自动恢复皮肤样式。
 
 ## 安装
 
@@ -96,7 +103,8 @@ pwsh -File install.ps1 -PatchShortcuts
 
 ## 热更新与切换
 
-daemon 每 800ms 检查 `skin.css` 与 `skin.js` 的修改时间，保存后自动重注入，不需要重启 Antigravity。
+daemon 每 800ms 检查 `skin.css`、`skin.js`、`amark.css` 与 `amark.js` 的修改时间，
+保存后自动重注入，不需要重启 Antigravity。
 
 皮肤入口在 Antigravity 的「系统设置 → 外观界面」卡片底部（日间皮肤 / 夜间皮肤），
 每行都有「默认」选项，选中后停用皮肤样式表并恢复 Antigravity 原生明暗配色。
@@ -158,7 +166,9 @@ antigravity-codex-skin/
 ├─ package.json
 ├─ skin/
 │  ├─ skin.css                 两套皮肤的完整样式
-│  └─ skin.js                  frame 属性、标题栏同步、概览菜单打标
+│  ├─ skin.js                  frame 属性、标题栏同步、概览菜单打标
+│  ├─ amark.css                Amark MCP App 调色板、滚动条与 Markdown 规则
+│  └─ amark.js                 Amark blob iframe 识别与样式挂载
 ├─ daemon/
 │  └─ forest-skin.mjs          CDP 发现、注入、热更新、PID 管理
 ├─ theme/                      旧版来源，供 codex-theme/user 兼容对照；新安装不使用
@@ -167,7 +177,7 @@ antigravity-codex-skin/
    ├─ window-border.ps1        Windows DWM 1px 窗口边框（可选）
    ├─ window-border.vbs
    ├─ install-startup.ps1      窗口边框自启（可选，与本插件 daemon 无关）
-   └─ patch-amark-theme.ps1    Amark 插件 iframe 调色板补丁（可选）
+   └─ patch-amark-theme.ps1    旧版 Amark 文件补丁清理入口（不再修改 app.html）
 ```
 
 `daemon/forest-skin.mjs` 刻意不叫 `daemon.mjs`：codex-theme 的旧实例扫描会把路径中含
@@ -199,5 +209,7 @@ Antigravity 没有以 `--remote-debugging-port=0` 启动；若日志有 `CDP por
 
 **Amark 面板仍是旧色**
 
-Amark 跑在跨域 iframe 中，本插件会单独 attach `plugin://` target 注入样式；如果 Amark
-自身的内联调色板仍占优，运行 `tools/patch-amark-theme.ps1` 后重开面板。
+Amark 跑在 `blob:` iframe 中，本插件会在识别到页面标题 `Amark` 或 `vmark` 根结构后
+注入 `amark.css`。先确认 daemon 正在运行并重新打开 Amark 面板；不再需要修改或重打
+Amark 的 `ui/app.html`。如果 Amark 后续更改了调色板变量名或 Markdown 根结构，才需要
+同步调整 `skin/amark.css` / `skin/amark.js`。

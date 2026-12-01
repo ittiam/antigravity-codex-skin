@@ -23,6 +23,8 @@ const __filename = fileURLToPath(import.meta.url);
 const ROOT = path.resolve(path.dirname(__filename), '..');
 const CSS_PATH = path.join(ROOT, 'skin', 'skin.css');
 const JS_PATH = path.join(ROOT, 'skin', 'skin.js');
+const AMARK_CSS_PATH = path.join(ROOT, 'skin', 'amark.css');
+const AMARK_JS_PATH = path.join(ROOT, 'skin', 'amark.js');
 const PID_PATH = path.join(ROOT, 'daemon.pid');
 const LOG_PATH = path.join(ROOT, 'daemon.log');
 
@@ -133,6 +135,16 @@ function isPluginFrame(target) {
   return Boolean(target && target.type === 'iframe' && String(target.url || '').startsWith('plugin://'));
 }
 
+// Amark 是 MCP App 的 blob: iframe，target.title 在加载时会退化成 blob URL，
+// 不能据此识别。先把所有非 plugin:// iframe 纳入 attach，再由 amark.js 在文档内判断。
+function isAmarkFrame(target) {
+  return Boolean(
+    target &&
+      target.type === 'iframe' &&
+      !String(target.url || '').startsWith('plugin://')
+  );
+}
+
 function targetOrigin(target) {
   try {
     return new URL(target.url).origin;
@@ -146,6 +158,8 @@ class CdpSession {
     this.daemon = daemon;
     this.target = target;
     this.id = target.id;
+    this.kind =
+      target.type === 'iframe' ? (isPluginFrame(target) ? 'plugin' : 'amark') : 'page';
     this.ws = null;
     this.ready = false;
     this.nextId = 0;
@@ -270,8 +284,15 @@ class CdpSession {
 
   async doInject() {
     if (!this.ready) return;
-    const mode = this.isIframe() ? this.daemon.mainMode || 'dark' : '';
-    const payload = this.daemon.buildPayload(mode);
+    this.kind =
+      this.target.type === 'iframe'
+        ? (isPluginFrame(this.target) ? 'plugin' : 'amark')
+        : 'page';
+    const mode = this.kind === 'plugin' ? this.daemon.mainMode || 'dark' : '';
+    const payload =
+      this.kind === 'amark'
+        ? this.daemon.buildAmarkPayload()
+        : this.daemon.buildPayload(mode);
     if (payload.hash === this.injectedHash) return;
 
     if (this.scriptId) {
@@ -295,7 +316,9 @@ class CdpSession {
     // runImmediately 在旧版 Chromium 可能不执行当前文档，再补一次幂等注入。
     await this.evaluate(payload.source);
     this.injectedHash = payload.hash;
-    debug(`injected ${this.target.type} ${targetOrigin(this.target)} mode=${mode || 'auto'}`);
+    debug(
+      `injected ${this.kind} ${targetOrigin(this.target)} mode=${mode || 'auto'}`
+    );
   }
 
   close() {
@@ -322,9 +345,20 @@ class Daemon {
   async loadSkin() {
     const css = fs.readFileSync(CSS_PATH, 'utf8');
     const js = fs.readFileSync(JS_PATH, 'utf8');
+    const amarkCss = fs.readFileSync(AMARK_CSS_PATH, 'utf8');
+    const amarkJs = fs.readFileSync(AMARK_JS_PATH, 'utf8');
     const hash = crypto.createHash('sha256').update(css).update('\0').update(js).digest('hex').slice(0, 16);
-    this.base = { css, js, hash };
-    log(`skin loaded ${hash} css=${css.length} js=${js.length}`);
+    const amarkHash = crypto
+      .createHash('sha256')
+      .update(amarkCss)
+      .update('\0')
+      .update(amarkJs)
+      .digest('hex')
+      .slice(0, 16);
+    this.base = { css, js, hash, amarkCss, amarkJs, amarkHash };
+    log(
+      `skin loaded ${hash} css=${css.length} js=${js.length} amark=${amarkHash} amarkCss=${amarkCss.length} amarkJs=${amarkJs.length}`
+    );
   }
 
   buildPayload(mode) {
@@ -360,6 +394,20 @@ ${this.base.js}
     })();
   };
   boot();
+})();`;
+    return { source, hash };
+  }
+
+  buildAmarkPayload() {
+    const hash = this.base.amarkHash + '|amark';
+    const source = `(() => {
+  const HASH = ${JSON.stringify(hash)};
+  if (window.__AG_FOREST_AMARK_HASH__ === HASH && document.getElementById('ag-forest-amark-style')) return;
+  window.__AG_FOREST_AMARK_HASH__ = HASH;
+  window.__AG_FOREST_AMARK_CSS__ = ${JSON.stringify(this.base.amarkCss)};
+  (function () {
+${this.base.amarkJs}
+  })();
 })();`;
     return { source, hash };
   }
@@ -417,7 +465,9 @@ ${this.base.js}
       }
       const wanted = new Map();
       for (const target of list) {
-        if (isMainPage(target) || isPluginFrame(target)) wanted.set(target.id, target);
+        if (isMainPage(target) || isPluginFrame(target) || isAmarkFrame(target)) {
+          wanted.set(target.id, target);
+        }
       }
       debug(`wanted ${wanted.size}`);
 
@@ -492,7 +542,9 @@ ${this.base.js}
     try {
       const a = fs.statSync(CSS_PATH);
       const b = fs.statSync(JS_PATH);
-      const key = `${a.mtimeMs}:${a.size}:${b.mtimeMs}:${b.size}`;
+      const c = fs.statSync(AMARK_CSS_PATH);
+      const d = fs.statSync(AMARK_JS_PATH);
+      const key = `${a.mtimeMs}:${a.size}:${b.mtimeMs}:${b.size}:${c.mtimeMs}:${c.size}:${d.mtimeMs}:${d.size}`;
       if (key === this.lastFileKey) return;
       this.lastFileKey = key;
       await this.loadSkin();
@@ -511,7 +563,9 @@ ${this.base.js}
     try {
       const a = fs.statSync(CSS_PATH);
       const b = fs.statSync(JS_PATH);
-      this.lastFileKey = `${a.mtimeMs}:${a.size}:${b.mtimeMs}:${b.size}`;
+      const c = fs.statSync(AMARK_CSS_PATH);
+      const d = fs.statSync(AMARK_JS_PATH);
+      this.lastFileKey = `${a.mtimeMs}:${a.size}:${b.mtimeMs}:${b.size}:${c.mtimeMs}:${c.size}:${d.mtimeMs}:${d.size}`;
     } catch (e) {}
     await this.discover();
     if (ONCE) return;

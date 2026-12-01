@@ -1,0 +1,60 @@
+/* Amark MCP App iframe（blob:）的皮肤。
+   这里只依赖 Amark 的公共调色板变量、根主题类与 vmark / ProseMirror 结构；
+   不再改写插件的 ui/app.html，因此 Amark 升级覆盖文件后样式仍会由 daemon 重新注入。 */
+html[data-ag-amark] {
+  --bg-primary: #F4F7F2 !important;
+  --bg-secondary: #EBF0EA !important;
+  --bg-tertiary: #E4ECE3 !important;
+  --border-primary: #D4DCD4 !important;
+  --border-secondary: #E1E8E1 !important;
+  --text-primary: #141614 !important;
+  --text-secondary: #5C635D !important;
+  --text-tertiary: #858C86 !important;
+  --accent-primary: #386B4B !important;
+  --accent-success: #4E9E60 !important;
+  --selection-bg: rgba(128, 199, 118, 0.24) !important;
+}
+
+html[data-ag-amark].dark,
+html[data-ag-amark][data-theme="dark"] {
+  --bg-primary: #082614 !important;
+  --bg-secondary: #0e2f1c !important;
+  --bg-tertiary: #173d28 !important;
+  --border-primary: #1f4a33 !important;
+  --border-secondary: #143523 !important;
+  --text-primary: #eaefea !important;
+  --text-secondary: #9aa49b !important;
+  --text-tertiary: #687169 !important;
+  --accent-primary: #469155 !important;
+  --accent-success: #73cd94 !important;
+  --selection-bg: rgba(92, 184, 112, 0.28) !important;
+}
+
+html[data-ag-amark] ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+html[data-ag-amark] ::-webkit-scrollbar-track,
+html[data-ag-amark] ::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+html[data-ag-amark] ::-webkit-scrollbar-thumb {
+  background: rgba(20, 22, 20, 0.22);
+  border: 0;
+  border-radius: 999px;
+}
+
+html[data-ag-amark].dark ::-webkit-scrollbar-thumb,
+html[data-ag-amark][data-theme="dark"] ::-webkit-scrollbar-thumb {
+  background: rgba(234, 239, 234, 0.16);
+}
+
+html[data-ag-amark] .ProseMirror hr {
+  height: 0 !important;
+  margin: 1.5em 0 !important;
+  border: 0 !important;
+  border-top: 1px solid var(--border-primary) !important;
+  background: transparent !important;
+}
