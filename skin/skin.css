@@ -3300,3 +3300,31 @@ html[data-ag-skin][data-ag-os] [data-ag-tool-block] :is(strong, b, .font-semibol
   line-height: 20px !important;
 }
 
+/* 17. 思考过程与工具输出正文：Google Sans Flex 12px / 400 / 18px
+   思考展开区由 BZc 渲染为 .cursor-edit + Markdown（.cursor-edit 全应用仅此一处），
+   工具输出由 Pcd 渲染为 [data-ag-tool-block="output"] + Markdown。两者都会先落进
+   第 2 节 Anthropic Serif 与第 14 节 Maple Mono 的 !important 规则，这里用更高
+   特异性并放在文件末尾覆盖；:not(pre *, code *) 保证代码块仍走第 3 节等宽字体。 */
+html[data-ag-skin][data-ag-os] .cursor-edit [data-markdown-root],
+html[data-ag-skin][data-ag-os] [data-ag-tool-block="output"] [data-markdown-root],
+html[data-ag-skin][data-ag-os] .cursor-edit [data-markdown-root] :is(p, li, blockquote, h1, h2, h3, h4, h5, h6, td, th, span, a, em, i, strong, b, summary):not(pre *, code *),
+html[data-ag-skin][data-ag-os] [data-ag-tool-block="output"] [data-markdown-root] :is(p, li, blockquote, h1, h2, h3, h4, h5, h6, td, th, span, a, em, i, strong, b, summary):not(pre *, code *) {
+  font-family: var(--font-sans) !important;
+  font-variation-settings: normal !important;
+  letter-spacing: 0 !important;
+}
+
+html[data-ag-skin][data-ag-os] .cursor-edit [data-markdown-root],
+html[data-ag-skin][data-ag-os] [data-ag-tool-block="output"] [data-markdown-root],
+html[data-ag-skin][data-ag-os] .cursor-edit [data-markdown-root] :is(p, li, blockquote, td, th, span, a, em, i, summary):not(pre *, code *),
+html[data-ag-skin][data-ag-os] [data-ag-tool-block="output"] [data-markdown-root] :is(p, li, blockquote, td, th, span, a, em, i, summary):not(pre *, code *) {
+  font-size: 12px !important;
+  font-weight: 400 !important;
+  line-height: 18px !important;
+}
+
+html[data-ag-skin][data-ag-os] .cursor-edit [data-markdown-root] :is(strong, b, .font-semibold, .font-bold),
+html[data-ag-skin][data-ag-os] [data-ag-tool-block="output"] [data-markdown-root] :is(strong, b, .font-semibold, .font-bold) {
+  font-weight: 600 !important;
+}
+
