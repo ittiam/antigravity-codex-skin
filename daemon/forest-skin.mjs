@@ -23,6 +23,8 @@ const __filename = fileURLToPath(import.meta.url);
 const ROOT = path.resolve(path.dirname(__filename), '..');
 const CSS_PATH = path.join(ROOT, 'skin', 'skin.css');
 const JS_PATH = path.join(ROOT, 'skin', 'skin.js');
+const SIDEBAR_CSS_PATH = path.join(ROOT, 'skin', 'sidebar-enhance.css');
+const SIDEBAR_JS_PATH = path.join(ROOT, 'skin', 'sidebar-enhance.js');
 const AMARK_CSS_PATH = path.join(ROOT, 'skin', 'amark.css');
 const AMARK_JS_PATH = path.join(ROOT, 'skin', 'amark.js');
 const PID_PATH = path.join(ROOT, 'daemon.pid');
@@ -292,7 +294,7 @@ class CdpSession {
     const payload =
       this.kind === 'amark'
         ? this.daemon.buildAmarkPayload()
-        : this.daemon.buildPayload(mode);
+        : this.daemon.buildPayload(mode, this.kind === 'page');
     if (payload.hash === this.injectedHash) return;
 
     if (this.scriptId) {
@@ -345,9 +347,21 @@ class Daemon {
   async loadSkin() {
     const css = fs.readFileSync(CSS_PATH, 'utf8');
     const js = fs.readFileSync(JS_PATH, 'utf8');
+    const sidebarCss = fs.readFileSync(SIDEBAR_CSS_PATH, 'utf8');
+    const sidebarJs = fs.readFileSync(SIDEBAR_JS_PATH, 'utf8');
     const amarkCss = fs.readFileSync(AMARK_CSS_PATH, 'utf8');
     const amarkJs = fs.readFileSync(AMARK_JS_PATH, 'utf8');
-    const hash = crypto.createHash('sha256').update(css).update('\0').update(js).digest('hex').slice(0, 16);
+    const hash = crypto
+      .createHash('sha256')
+      .update(css)
+      .update('\0')
+      .update(js)
+      .update('\0')
+      .update(sidebarCss)
+      .update('\0')
+      .update(sidebarJs)
+      .digest('hex')
+      .slice(0, 16);
     const amarkHash = crypto
       .createHash('sha256')
       .update(amarkCss)
@@ -355,18 +369,21 @@ class Daemon {
       .update(amarkJs)
       .digest('hex')
       .slice(0, 16);
-    this.base = { css, js, hash, amarkCss, amarkJs, amarkHash };
+    this.base = { css, js, sidebarCss, sidebarJs, hash, amarkCss, amarkJs, amarkHash };
     log(
-      `skin loaded ${hash} css=${css.length} js=${js.length} amark=${amarkHash} amarkCss=${amarkCss.length} amarkJs=${amarkJs.length}`
+      `skin loaded ${hash} css=${css.length} js=${js.length} sidebarCss=${sidebarCss.length} sidebarJs=${sidebarJs.length} amark=${amarkHash} amarkCss=${amarkCss.length} amarkJs=${amarkJs.length}`
     );
   }
 
-  buildPayload(mode) {
-    const hash = this.base.hash + '|' + (mode || 'auto');
+  buildPayload(mode, withSidebar = false) {
+    const hash = this.base.hash + '|' + (mode || 'auto') + (withSidebar ? '|sidebar' : '');
+    const css = withSidebar ? this.base.css + '\n' + this.base.sidebarCss : this.base.css;
+    const js = withSidebar ? this.base.js + '\n' + this.base.sidebarJs : this.base.js;
     const source = `(() => {
   const HASH = ${JSON.stringify(hash)};
-  const CSS = ${JSON.stringify(this.base.css)};
+  const CSS = ${JSON.stringify(css)};
   const MODE = ${JSON.stringify(mode || '')};
+  const SIDEBAR = ${withSidebar ? 'true' : 'false'};
   const boot = () => {
     const root = document.documentElement;
     // Page.addScriptToEvaluateOnNewDocument 在 document_start 执行时 documentElement 可能尚未创建，
@@ -375,7 +392,9 @@ class Daemon {
       document.addEventListener('DOMContentLoaded', boot, { once: true });
       return;
     }
-    if (window.__AG_FOREST_SKIN_HASH__ === HASH && document.getElementById('ag-forest-skin-style')) return;
+    if (window.__AG_FOREST_SKIN_HASH__ === HASH &&
+        document.getElementById('ag-forest-skin-style') &&
+        (!SIDEBAR || window.__agForestSidebar)) return;
     if (typeof window.__agForestSkinDispose === 'function') {
       try { window.__agForestSkinDispose(); } catch (e) {}
     }
@@ -390,7 +409,7 @@ class Daemon {
     style.textContent = CSS;
     (document.head || root).appendChild(style);
     (function () {
-${this.base.js}
+${js}
     })();
   };
   boot();
@@ -544,7 +563,9 @@ ${this.base.amarkJs}
       const b = fs.statSync(JS_PATH);
       const c = fs.statSync(AMARK_CSS_PATH);
       const d = fs.statSync(AMARK_JS_PATH);
-      const key = `${a.mtimeMs}:${a.size}:${b.mtimeMs}:${b.size}:${c.mtimeMs}:${c.size}:${d.mtimeMs}:${d.size}`;
+      const e = fs.statSync(SIDEBAR_CSS_PATH);
+      const f = fs.statSync(SIDEBAR_JS_PATH);
+      const key = `${a.mtimeMs}:${a.size}:${b.mtimeMs}:${b.size}:${c.mtimeMs}:${c.size}:${d.mtimeMs}:${d.size}:${e.mtimeMs}:${e.size}:${f.mtimeMs}:${f.size}`;
       if (key === this.lastFileKey) return;
       this.lastFileKey = key;
       await this.loadSkin();
@@ -565,7 +586,9 @@ ${this.base.amarkJs}
       const b = fs.statSync(JS_PATH);
       const c = fs.statSync(AMARK_CSS_PATH);
       const d = fs.statSync(AMARK_JS_PATH);
-      this.lastFileKey = `${a.mtimeMs}:${a.size}:${b.mtimeMs}:${b.size}:${c.mtimeMs}:${c.size}:${d.mtimeMs}:${d.size}`;
+      const e = fs.statSync(SIDEBAR_CSS_PATH);
+      const f = fs.statSync(SIDEBAR_JS_PATH);
+      this.lastFileKey = `${a.mtimeMs}:${a.size}:${b.mtimeMs}:${b.size}:${c.mtimeMs}:${c.size}:${d.mtimeMs}:${d.size}:${e.mtimeMs}:${e.size}:${f.mtimeMs}:${f.size}`;
     } catch (e) {}
     await this.discover();
     if (ONCE) return;

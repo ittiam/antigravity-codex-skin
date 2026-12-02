@@ -129,7 +129,16 @@ const PROBE = `(() => {
     sidebar: style.getPropertyValue('--sidebar').trim(),
     titlebar: style.getPropertyValue('--ag-titlebar-bg').trim(),
     api: !!api && typeof api.get === 'function',
-    state: api && typeof api.get === 'function' ? api.get() : null
+    state: api && typeof api.get === 'function' ? api.get() : null,
+    sidebarEnhance: {
+      api: !!window.__agForestSidebar && typeof window.__agForestSidebar.get === 'function',
+      state: window.__agForestSidebar && typeof window.__agForestSidebar.get === 'function'
+        ? window.__agForestSidebar.get()
+        : null,
+      bell: !!document.querySelector('[data-testid="ag-sb-recent-toggle-button"]'),
+      recentMode: !!document.querySelector('#ag-sb-recent-list-wrap'),
+      switches: document.querySelectorAll('[data-ag-sb-recent-switch="1"], [data-ag-sb-folder-switch="1"]').length
+    }
   };
 })()`;
 
@@ -226,6 +235,7 @@ mainCdp.close();
 const checks = {
   mainStyle: before.styleTag,
   mainOwnAttributes: before.skin === 'forest-night' || before.skin === 'meadow',
+  sidebarApi: before.sidebarEnhance.api === true,
   foreignTagsDoNotProvideSkin: !before.codexThemeHasSkinColors,
   worksWithoutForeignTags: standalone.styleTag && standalone.background === before.background,
   lightSkin: light.skin === 'meadow' && light.background === '#F4F7F2',

@@ -20,6 +20,28 @@
 两套皮肤同时覆盖系统设置、概览与更多菜单、对话列表、活动视图、工具提示、Markdown 预览、
 蜂群协作面板，以及 Amark MCP App iframe 的调色板、滚动条与 Markdown 分隔线。
 
+## 侧边栏增强
+
+完整移植 [`wysxxx/antigravity-sidebar-enhance`](https://github.com/wysxxx/antigravity-sidebar-enhance)
+1.1.0 的侧边栏能力，只注入 Antigravity 主窗口，不进入插件 iframe：
+
+- **最近任务**：在「项目管理」标题右侧新增小铃铛，原位切换为按「进行中 / 今天 / 昨天 / 更早」
+  分组的最近 15 条对话；标题与所属项目名同排显示，悬停浮现归档/停止、置顶、更多三个操作。
+- **原生操作菜单**：右键或 `⋮` 打开重命名、置顶/取消置顶、标记已读/未读、复制名称/ID/项目名、
+  向右/向下分屏、归档、删除（带确认弹窗）；支持 `Enter` / `Space` 打开当前行。
+- **折叠项目角标**：项目折叠时，在项目名右侧显示待处理、运行中（四点动画/后台计时）和已完成未读角标。
+- **独立开关**：系统设置 → 外观界面底部新增「侧边栏最近任务切换」和「折叠项目状态角标」，
+  偏好保存在 `localStorage` 的 `ag-forest-sidebar-prefs`，多窗口同步。
+
+运行时可通过主窗口控制台检查或切换：
+
+```js
+window.__agForestSidebar.get()
+window.__agForestSidebar.setRecent(true) // 切到最近任务
+window.__agForestSidebar.setRecent(false) // 回到项目管理
+window.__agForestSidebar.set({ folderStatus: false })
+```
+
 ## 工作原理
 
 ```
@@ -32,7 +54,7 @@ daemon/forest-skin.mjs ── /json/list ──► 主窗口 page + plugin:// / 
         └─ Runtime.evaluate                        当前文档立即注入
 ```
 
-注入内容分三类：
+注入内容分四类：
 
 1. `skin/skin.css`：完整的两套皮肤，所有颜色变量自带 `!important`，不依赖任何主题插件的基座样式。
 2. `skin/skin.js`：只维护自有属性 `data-ag-os`、`data-ag-skin`、`data-ag-skin-mode`，
@@ -41,6 +63,9 @@ daemon/forest-skin.mjs ── /json/list ──► 主窗口 page + plugin:// / 
 3. `skin/amark.css` + `skin/amark.js`：Amark 是 MCP App 的 `blob:` iframe，target 标题在
    加载时不稳定。daemon 会对所有非 `plugin://` iframe 注入识别脚本，只有页面标题或
    `vmark` 根结构确认是 Amark 时，才打上 `data-ag-amark` 并挂载样式。
+4. `skin/sidebar-enhance.css` + `skin/sidebar-enhance.js`：只随主窗口 page 注入，读取
+   React Fiber / Redux 中的会话状态，复用宿主自身的路由与会话服务；plugin:// 与 Amark
+   iframe 不加载这部分运行时。
 
 明暗判断优先读取 Antigravity 自身的 `body` class 与 `color-scheme`；`plugin://` iframe
 由 daemon 把主窗口当前模式写入 `__AG_FOREST_SKIN_FORCED_MODE__` 后跟随。
@@ -103,7 +128,8 @@ pwsh -File install.ps1 -PatchShortcuts
 
 ## 热更新与切换
 
-daemon 每 800ms 检查 `skin.css`、`skin.js`、`amark.css` 与 `amark.js` 的修改时间，
+daemon 每 800ms 检查 `skin.css`、`skin.js`、`sidebar-enhance.css`、`sidebar-enhance.js`、
+`amark.css` 与 `amark.js` 的修改时间，
 保存后自动重注入，不需要重启 Antigravity。
 
 皮肤入口在 Antigravity 的「系统设置 → 外观界面」卡片底部（日间皮肤 / 夜间皮肤），
@@ -169,11 +195,15 @@ antigravity-codex-skin/
 ├─ skin/
 │  ├─ skin.css                 两套皮肤的完整样式
 │  ├─ skin.js                  frame 属性、标题栏同步、概览菜单打标
+│  ├─ sidebar-enhance.css      侧边栏最近任务、操作菜单与折叠角标样式
+│  ├─ sidebar-enhance.js       侧边栏增强运行时（仅主窗口）
 │  ├─ amark.css                Amark MCP App 调色板、滚动条与 Markdown 规则
 │  └─ amark.js                 Amark blob iframe 识别与样式挂载
 ├─ daemon/
 │  └─ forest-skin.mjs          CDP 发现、注入、热更新、PID 管理
 ├─ theme/                      旧版来源，供 codex-theme/user 兼容对照；新安装不使用
+├─ tests/
+│  └─ sidebar-enhance.test.mjs 侧边栏增强单元测试（node:test，零依赖）
 └─ tools/
    ├─ verify-standalone.mjs     CDP 运行时校验（主窗口 / iframe / 亮暗 / 刷新）
    ├─ window-border.ps1        Windows DWM 1px 窗口边框（可选）
