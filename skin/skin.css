@@ -3671,3 +3671,39 @@ html[data-ag-skin="meadow"]:not([data-ag-skin-mode="dark"]) body:not(.dark):not(
   --ag-tmt-shadow: 0 10px 26px rgba(20, 36, 24, 0.11), 0 2px 6px rgba(20, 36, 24, 0.05) !important;
 }
 
+/* 20. 不透明浮层（标题栏下拉、选项菜单、确认框等）：core 用 .surface-opaque 搭配中性色
+   bg-sidebar/bg-background/bg-muted（深色下 #202420 一类近黑灰面），落在绿色画布上像一块黑洞。
+   这里只改这三类中性底色，深色取侧栏二级绿面抬高一层，亮色取卡片白面，与已有浮层同一套取色；
+   bg-card 不动，避免把正文区里的内联卡片也一起染色。 */
+:is(
+  html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) .surface-opaque:is(.bg-sidebar, .bg-background, .bg-muted) {
+  background-color: var(--sidebar-secondary, #26503F) !important;
+  border-color: var(--sidebar-border, #2E5142) !important;
+}
+
+html[data-ag-skin="meadow"]:not([data-ag-skin-mode="dark"]) body:not(.dark):not(.theme-dark) .surface-opaque:is(.bg-sidebar, .bg-background, .bg-muted) {
+  background-color: var(--card, #FCFEFB) !important;
+  border-color: var(--sidebar-border, #D4DCD4) !important;
+}
+
+/* 21. 暗色标题栏菜单文字：core 用 text-muted-foreground（#9CA79E），压在 #1D4033 上偏灰。
+   常态提到 --secondary-foreground，hover/focus 保持比常态更亮的反馈；亮色不动。 */
+:is(
+  html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) [data-testid="title-menu-bar-item"] {
+  color: var(--secondary-foreground, #C5CEC6) !important;
+}
+
+:is(
+  html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) [data-testid="title-menu-bar-item"]:is(:hover, :focus-visible) {
+  color: var(--ag-sidebar-fg, #EAF3EF) !important;
+}
+
