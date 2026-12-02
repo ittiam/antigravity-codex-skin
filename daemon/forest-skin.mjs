@@ -18,6 +18,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { startFileBridge } from './file-bridge.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const ROOT = path.resolve(path.dirname(__filename), '..');
@@ -25,6 +26,10 @@ const CSS_PATH = path.join(ROOT, 'skin', 'skin.css');
 const JS_PATH = path.join(ROOT, 'skin', 'skin.js');
 const SIDEBAR_CSS_PATH = path.join(ROOT, 'skin', 'sidebar-enhance.css');
 const SIDEBAR_JS_PATH = path.join(ROOT, 'skin', 'sidebar-enhance.js');
+const POWER_CSS_PATH = path.join(ROOT, 'skin', 'power-tools.css');
+const POWER_JS_PATH = path.join(ROOT, 'skin', 'power-tools.js');
+const INPUT_JS_PATH = path.join(ROOT, 'skin', 'input-tools.js');
+const NATIVE_BRIDGE_PATH = path.join(ROOT, 'skin', 'native-bridge.js');
 const AMARK_CSS_PATH = path.join(ROOT, 'skin', 'amark.css');
 const AMARK_JS_PATH = path.join(ROOT, 'skin', 'amark.js');
 const PID_PATH = path.join(ROOT, 'daemon.pid');
@@ -342,6 +347,7 @@ class Daemon {
     this.discovering = false;
     this.lastAttachError = '';
     this.emptyTargetsLogged = false;
+    this.fileBridge = null;
   }
 
   async loadSkin() {
@@ -349,6 +355,10 @@ class Daemon {
     const js = fs.readFileSync(JS_PATH, 'utf8');
     const sidebarCss = fs.readFileSync(SIDEBAR_CSS_PATH, 'utf8');
     const sidebarJs = fs.readFileSync(SIDEBAR_JS_PATH, 'utf8');
+    const powerCss = fs.readFileSync(POWER_CSS_PATH, 'utf8');
+    const powerJs = fs.readFileSync(POWER_JS_PATH, 'utf8');
+    const inputJs = fs.readFileSync(INPUT_JS_PATH, 'utf8');
+    const nativeBridgeJs = fs.readFileSync(NATIVE_BRIDGE_PATH, 'utf8');
     const amarkCss = fs.readFileSync(AMARK_CSS_PATH, 'utf8');
     const amarkJs = fs.readFileSync(AMARK_JS_PATH, 'utf8');
     const hash = crypto
@@ -360,6 +370,14 @@ class Daemon {
       .update(sidebarCss)
       .update('\0')
       .update(sidebarJs)
+      .update('\0')
+      .update(powerCss)
+      .update('\0')
+      .update(nativeBridgeJs)
+      .update('\0')
+      .update(powerJs)
+      .update('\0')
+      .update(inputJs)
       .digest('hex')
       .slice(0, 16);
     const amarkHash = crypto
@@ -369,21 +387,55 @@ class Daemon {
       .update(amarkJs)
       .digest('hex')
       .slice(0, 16);
-    this.base = { css, js, sidebarCss, sidebarJs, hash, amarkCss, amarkJs, amarkHash };
+    this.base = {
+      css,
+      js,
+      sidebarCss,
+      sidebarJs,
+      powerCss,
+      powerJs,
+      inputJs,
+      nativeBridgeJs,
+      hash,
+      amarkCss,
+      amarkJs,
+      amarkHash
+    };
     log(
-      `skin loaded ${hash} css=${css.length} js=${js.length} sidebarCss=${sidebarCss.length} sidebarJs=${sidebarJs.length} amark=${amarkHash} amarkCss=${amarkCss.length} amarkJs=${amarkJs.length}`
+      `skin loaded ${hash} css=${css.length} js=${js.length} sidebarCss=${sidebarCss.length} sidebarJs=${sidebarJs.length} powerCss=${powerCss.length} nativeBridgeJs=${nativeBridgeJs.length} powerJs=${powerJs.length} inputJs=${inputJs.length} amark=${amarkHash} amarkCss=${amarkCss.length} amarkJs=${amarkJs.length}`
     );
   }
 
   buildPayload(mode, withSidebar = false) {
-    const hash = this.base.hash + '|' + (mode || 'auto') + (withSidebar ? '|sidebar' : '');
-    const css = withSidebar ? this.base.css + '\n' + this.base.sidebarCss : this.base.css;
-    const js = withSidebar ? this.base.js + '\n' + this.base.sidebarJs : this.base.js;
+    const bridge = withSidebar && this.fileBridge
+      ? { port: this.fileBridge.port, token: this.fileBridge.token }
+      : null;
+    const hash =
+      this.base.hash +
+      '|' +
+      (mode || 'auto') +
+      (withSidebar ? '|sidebar' : '') +
+      (bridge ? `|bridge:${bridge.port}:${bridge.token.slice(0, 8)}` : '');
+    const css = withSidebar
+      ? this.base.css + '\n' + this.base.sidebarCss + '\n' + this.base.powerCss
+      : this.base.css;
+    const js = withSidebar
+      ? this.base.js +
+        '\n' +
+        this.base.sidebarJs +
+        '\n' +
+        this.base.nativeBridgeJs +
+        '\n' +
+        this.base.powerJs +
+        '\n' +
+        this.base.inputJs
+      : this.base.js;
     const source = `(() => {
   const HASH = ${JSON.stringify(hash)};
   const CSS = ${JSON.stringify(css)};
   const MODE = ${JSON.stringify(mode || '')};
   const SIDEBAR = ${withSidebar ? 'true' : 'false'};
+  window.__AG_FOREST_FILE_BRIDGE__ = ${JSON.stringify(bridge)};
   const boot = () => {
     const root = document.documentElement;
     // Page.addScriptToEvaluateOnNewDocument 在 document_start 执行时 documentElement 可能尚未创建，
@@ -394,7 +446,7 @@ class Daemon {
     }
     if (window.__AG_FOREST_SKIN_HASH__ === HASH &&
         document.getElementById('ag-forest-skin-style') &&
-        (!SIDEBAR || window.__agForestSidebar)) return;
+        (!SIDEBAR || (window.__agForestSidebar && window.__agForestPowerTools))) return;
     if (typeof window.__agForestSkinDispose === 'function') {
       try { window.__agForestSkinDispose(); } catch (e) {}
     }
@@ -565,7 +617,11 @@ ${this.base.amarkJs}
       const d = fs.statSync(AMARK_JS_PATH);
       const e = fs.statSync(SIDEBAR_CSS_PATH);
       const f = fs.statSync(SIDEBAR_JS_PATH);
-      const key = `${a.mtimeMs}:${a.size}:${b.mtimeMs}:${b.size}:${c.mtimeMs}:${c.size}:${d.mtimeMs}:${d.size}:${e.mtimeMs}:${e.size}:${f.mtimeMs}:${f.size}`;
+      const g = fs.statSync(POWER_CSS_PATH);
+      const h = fs.statSync(NATIVE_BRIDGE_PATH);
+      const i = fs.statSync(POWER_JS_PATH);
+      const j = fs.statSync(INPUT_JS_PATH);
+      const key = `${a.mtimeMs}:${a.size}:${b.mtimeMs}:${b.size}:${c.mtimeMs}:${c.size}:${d.mtimeMs}:${d.size}:${e.mtimeMs}:${e.size}:${f.mtimeMs}:${f.size}:${g.mtimeMs}:${g.size}:${h.mtimeMs}:${h.size}:${i.mtimeMs}:${i.size}:${j.mtimeMs}:${j.size}`;
       if (key === this.lastFileKey) return;
       this.lastFileKey = key;
       await this.loadSkin();
@@ -580,6 +636,19 @@ ${this.base.amarkJs}
 
   async start() {
     trimLog();
+    try {
+      this.fileBridge = await startFileBridge({
+        dataDir: path.join(
+          process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'),
+          'AntigravityForestSkin',
+          'data'
+        ),
+        log: debug
+      });
+    } catch (error) {
+      this.fileBridge = null;
+      log('file bridge unavailable:', error?.message || String(error));
+    }
     await this.loadSkin();
     try {
       const a = fs.statSync(CSS_PATH);
@@ -588,7 +657,11 @@ ${this.base.amarkJs}
       const d = fs.statSync(AMARK_JS_PATH);
       const e = fs.statSync(SIDEBAR_CSS_PATH);
       const f = fs.statSync(SIDEBAR_JS_PATH);
-      this.lastFileKey = `${a.mtimeMs}:${a.size}:${b.mtimeMs}:${b.size}:${c.mtimeMs}:${c.size}:${d.mtimeMs}:${d.size}:${e.mtimeMs}:${e.size}:${f.mtimeMs}:${f.size}`;
+      const g = fs.statSync(POWER_CSS_PATH);
+      const h = fs.statSync(NATIVE_BRIDGE_PATH);
+      const i = fs.statSync(POWER_JS_PATH);
+      const j = fs.statSync(INPUT_JS_PATH);
+      this.lastFileKey = `${a.mtimeMs}:${a.size}:${b.mtimeMs}:${b.size}:${c.mtimeMs}:${c.size}:${d.mtimeMs}:${d.size}:${e.mtimeMs}:${e.size}:${f.mtimeMs}:${f.size}:${g.mtimeMs}:${g.size}:${h.mtimeMs}:${h.size}:${i.mtimeMs}:${i.size}:${j.mtimeMs}:${j.size}`;
     } catch (e) {}
     await this.discover();
     if (ONCE) return;
@@ -606,6 +679,7 @@ ${this.base.amarkJs}
       clearInterval(discoverTimer);
       clearInterval(fileTimer);
       this.closeAll();
+      void this.fileBridge?.close?.();
       releasePid();
       process.exit(0);
     };
@@ -632,6 +706,7 @@ const daemon = new Daemon();
 daemon.start().then(
   () => {
     if (ONCE) {
+      void daemon.fileBridge?.close?.();
       releasePid();
       setTimeout(() => process.exit(0), 300);
     }

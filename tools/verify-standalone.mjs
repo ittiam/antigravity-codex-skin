@@ -68,7 +68,7 @@ class Cdp {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new Error(`CDP timeout: ${method}`));
-      }, 10000);
+      }, 30000);
       this.pending.set(id, (message) => {
         clearTimeout(timer);
         resolve(message);
@@ -138,6 +138,23 @@ const PROBE = `(() => {
       bell: !!document.querySelector('[data-testid="ag-sb-recent-toggle-button"]'),
       recentMode: !!document.querySelector('#ag-sb-recent-list-wrap'),
       switches: document.querySelectorAll('[data-ag-sb-recent-switch="1"], [data-ag-sb-folder-switch="1"]').length
+    },
+    powerTools: {
+      api: !!window.__agForestPowerTools && typeof window.__agForestPowerTools.get === 'function',
+      state: window.__agForestPowerTools && typeof window.__agForestPowerTools.get === 'function'
+        ? window.__agForestPowerTools.get()
+        : null,
+      bridge: !!window.__agForestNativeBridge && typeof window.__agForestNativeBridge.fork === 'function',
+      responseActions: document.querySelectorAll('[data-ag-pt-response-actions]').length,
+      editButtons: document.querySelectorAll('[data-ag-pt-edit-button]').length,
+      settingRows: document.querySelectorAll('[data-ag-pt-setting-row]').length
+    },
+    inputTools: {
+      api: !!window.__agForestInputTools && typeof window.__agForestInputTools.get === 'function',
+      state: window.__agForestInputTools && typeof window.__agForestInputTools.get === 'function'
+        ? window.__agForestInputTools.get()
+        : null,
+      bridge: !!window.__AG_FOREST_FILE_BRIDGE__?.port
     }
   };
 })()`;
@@ -236,6 +253,13 @@ const checks = {
   mainStyle: before.styleTag,
   mainOwnAttributes: before.skin === 'forest-night' || before.skin === 'meadow',
   sidebarApi: before.sidebarEnhance.api === true,
+  powerToolsApi: before.powerTools.api === true && before.powerTools.bridge === true,
+  powerToolsDefaults:
+    before.powerTools.state?.branch === true && before.powerTools.state?.edit === true,
+  inputToolsApi: before.inputTools.api === true && before.inputTools.bridge === true,
+  inputToolsDefaults: ['paste', 'oversizedDrop', 'folderDrop', 'fileMenu', 'sshPaste'].every(
+    (key) => before.inputTools.state?.[key] === true
+  ),
   foreignTagsDoNotProvideSkin: !before.codexThemeHasSkinColors,
   worksWithoutForeignTags: standalone.styleTag && standalone.background === before.background,
   lightSkin: light.skin === 'meadow' && light.background === '#F4F7F2',
@@ -244,6 +268,9 @@ const checks = {
     (before.background === '#082614' && before.sidebar === '#1D4033'),
   iframeStyle: !frame || iframe?.styleTag === true,
   iframeFollowsMode: !frame || iframe?.mode === light.mode,
+  powerToolsMainOnly: !frame || iframe?.powerTools?.api === false,
+  inputToolsMainOnly: !frame || iframe?.inputTools?.api === false,
+  fileBridgeMainOnly: !frame || iframe?.inputTools?.bridge === false,
   amarkStyle:
     !amark ||
     (amark.marker === '' &&

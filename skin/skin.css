@@ -3089,6 +3089,7 @@ html[data-ag-skin="forest-night"]:has([data-testid="overview-panel-row-plugins"]
   html[data-ag-skin="forest-night"] body.theme-dark
 ) :is(
   [data-testid="input-box-notification-card"].bg-card,
+  [data-testid="agent-input-box"] > [class*="hidden-if-empty"] > .bg-card,
   .agy-toast,
   .agy-tip-card
 ) {
@@ -3101,6 +3102,7 @@ html[data-ag-skin="forest-night"]:has([data-testid="overview-panel-row-plugins"]
   html[data-ag-skin="meadow"]:not([data-ag-skin-mode="dark"]) body:not(.dark):not(.theme-dark)
 ) :is(
   [data-testid="input-box-notification-card"].bg-card,
+  [data-testid="agent-input-box"] > [class*="hidden-if-empty"] > .bg-card,
   .agy-toast,
   .agy-tip-card
 ) {
@@ -3195,7 +3197,7 @@ html[data-ag-skin="forest-night"]:not(#ag-skin-shield) body.theme-dark {
 }
 
 /* 11.2 文件树：面板根节点与 sticky 根行走 Tailwind --color-background（core 恒白），
-   与侧栏/画布不同步。底色统一为侧栏，行悬浮与选中对齐对话列表胶囊色与文字层级。 */
+   与侧栏/画布不同步。底色对齐左侧编辑器画布（#082614），行悬浮与选中仍走侧栏胶囊色。 */
 :is(
   html[data-ag-skin="meadow"]:not([data-ag-skin-mode="dark"]) body:not(.dark):not(.theme-dark),
   html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"] body,
@@ -3208,7 +3210,7 @@ html[data-ag-skin="forest-night"]:not(#ag-skin-shield) body.theme-dark {
   html[data-ag-skin="forest-night"] body.dark,
   html[data-ag-skin="forest-night"] body.theme-dark
 ) [data-testid="tab-file-tree-sidebar"] [class~="bg-background"] {
-  background-color: var(--sidebar) !important;
+  background-color: var(--background) !important;
   border-color: var(--sidebar-border) !important;
 }
 
@@ -3274,6 +3276,19 @@ html[data-ag-skin] .file-viewer-root .code-line .line-number {
   [data-testid="aux-pane-split"] .agy-layout-vars.shrink-0.border-b
 ) {
   background-color: var(--ag-titlebar-bg, #1D4033) !important;
+}
+
+/* 侧栏标签关闭按钮的 hover 原为 --border（近黑）。与系统设置关闭按钮保持一致：
+   透明常态 + --secondary 淡主题底，避免在深色标题栏上出现黑圆点。 */
+html[data-ag-skin] .agy-aux-tab button[aria-label^="Close "],
+html[data-ag-skin] .agy-aux-tab button[aria-label^="关闭"] {
+  background-color: transparent !important;
+}
+
+html[data-ag-skin] .agy-aux-tab button[aria-label^="Close "]:is(:hover, :focus-visible),
+html[data-ag-skin] .agy-aux-tab button[aria-label^="关闭"]:is(:hover, :focus-visible) {
+  background-color: var(--secondary) !important;
+  color: var(--foreground) !important;
 }
 
 /* 用户消息气泡原取 color-mix(primary 14%, --card)，压到 #082614 上偏灰；
@@ -3568,5 +3583,50 @@ html[data-ag-skin="meadow"]:not([data-ag-skin-mode="dark"]) body:not(.dark):not(
   background-color: var(--sidebar) !important;
   border-color: var(--sidebar-border) !important;
   color: var(--ag-sidebar-fg, #141614) !important;
+}
+
+/* ------------------------------------------------------- 会话审查「针对此轮」chip 主题化 */
+[aria-label="Review header"] :is(.flex.h-6.bg-border, .flex.h-6.bg-border > .bg-border) {
+  background-color: var(--secondary) !important;
+}
+
+/* ------------------------------------------------------- 终端字体：Maple Mono NF CN 13px */
+/* xterm 为 DOM renderer 时行文字来自实例 options，此处负责变量与容器兜底，实例设置在 power-tools.js */
+html[data-ag-skin] .xterm {
+  --font-mono: 'Maple Mono NF CN', 'Maple Mono NF', 'Maple Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+  --editor-font-family: 'Maple Mono NF CN', 'Maple Mono NF', 'Maple Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+  font-family: var(--font-mono) !important;
+  font-size: 13px !important;
+}
+
+html[data-ag-skin] .xterm :is(
+  .xterm-screen,
+  .xterm-rows,
+  .xterm-helper-textarea,
+  .xterm-width-cache-measure-container
+) {
+  font-family: var(--font-mono) !important;
+  font-size: 13px !important;
+}
+
+/* ------------------------------------------------------- 单轮 token 用量浮层（Codex 主题 1.5） */
+:is(
+  html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #ag-turn-metrics-tooltip {
+  --ag-tmt-bg: var(--sidebar, #1D4033) !important;
+  --ag-tmt-border: var(--sidebar-border, #2E5142) !important;
+  --ag-tmt-hairline: var(--sidebar-border, #2E5142) !important;
+  --ag-tmt-chip-bg: rgba(98, 201, 168, 0.12) !important;
+  --ag-tmt-shadow: 0 18px 44px -10px rgba(0, 0, 0, 0.72), 0 4px 12px rgba(0, 0, 0, 0.38) !important;
+}
+
+html[data-ag-skin="meadow"]:not([data-ag-skin-mode="dark"]) body:not(.dark):not(.theme-dark) #ag-turn-metrics-tooltip {
+  --ag-tmt-bg: var(--sidebar, #FCFEFB) !important;
+  --ag-tmt-border: var(--sidebar-border, #D2DFD1) !important;
+  --ag-tmt-hairline: #DCE7DB !important;
+  --ag-tmt-chip-bg: rgba(56, 107, 75, 0.07) !important;
+  --ag-tmt-shadow: 0 10px 26px rgba(20, 36, 24, 0.11), 0 2px 6px rgba(20, 36, 24, 0.05) !important;
 }
 

@@ -1,0 +1,1249 @@
+/**
+ * 幽林深色 · 输入效率
+ *
+ * Composer paste/drop, sidebar folder drop and file actions adapted from
+ * WhiteBr1ck/agy-powertools (MIT License). Filesystem work is delegated to the
+ * daemon's token-guarded loopback bridge; everything else uses host services
+ * resolved by native-bridge.js.
+ */
+(function (ctx) {
+  'use strict';
+
+  try {
+    if (typeof window.__agForestInputToolsTeardown === 'function') {
+      window.__agForestInputToolsTeardown();
+    }
+  } catch (e) {}
+
+  const PREFS_STORAGE_KEY = 'ag-forest-input-prefs';
+  const DEFAULT_PREFS = {
+    paste: true,
+    oversizedDrop: true,
+    folderDrop: true,
+    fileMenu: true,
+    sshPaste: true
+  };
+  const PASTE_THRESHOLD = 2000;
+  const PASTE_COLLAPSE_MAX_BYTES = 1024 * 1024;
+  const PASTE_FILE_MAX_BYTES = 32 * 1024 * 1024;
+  const PASTE_MAX_ATTACHMENTS = 5;
+  const OVERSIZED_THRESHOLD_BYTES = 20 * 1024 * 1024;
+
+  const PASTE_ROOT_SELECTOR =
+    '.surface-composer-card, [data-testid="agent-input-box"], [data-testid="agy-inline-edit-host"], [data-testid="ag-pt-inline-edit-host"], [aria-label="Message input"], [data-agy-original-aria-label="Message input"]';
+  const PASTE_EXCLUDED_SELECTOR =
+    '[data-ag-it-file-menu], [data-ag-it-file-menu-sub], .xterm, .monaco-editor, .monaco-diff-editor, input, textarea';
+  const COMPOSER_DIRECT_SELECTOR =
+    '[data-testid="agent-input-box"], [aria-label="Message input"], [data-agy-original-aria-label="Message input"], [data-testid="agy-inline-edit-host"], [data-testid="ag-pt-inline-edit-host"]';
+  const COMPOSER_VIEW_SELECTOR = '[data-testid="conversation-view"]';
+  const COMPOSER_EXCLUDED_SELECTOR =
+    '.xterm, .monaco-editor, .monaco-diff-editor, [role="tree"], [role="treeitem"], [data-ag-it-file-menu], [data-ag-it-file-menu-sub]';
+  const COMPOSER_DIALOG_SELECTOR = '[role="dialog"], [aria-modal="true"]';
+  const SIDEBAR_SELECTOR =
+    '[data-testid="conversation-list-sidebar"], [data-testid="sidebar-navigation-items"], [data-testid="agy-management-trigger"], aside, .bg-sidebar';
+
+  const bridge = window.__agForestNativeBridge;
+  if (!bridge) return;
+
+  let prefs = readPrefs();
+  let disposed = false;
+  let internalDragActive = false;
+  let bypassingSyntheticDrop = false;
+  let sidebarOverlay = null;
+  let activeSidebar = null;
+  let droppingFolder = false;
+  let cancelHighlight = null;
+  let fileMenu = null;
+  let fileMenuSub = null;
+  let fileMenuAbort = null;
+  let fileMenuApps = null;
+  let fileMenuAppsPromise = null;
+  let toastTimer = null;
+  let settingsUnregister = [];
+  let settingsRegistered = false;
+  let fileSubmenuTimer = null;
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const signal = controller?.signal;
+
+  function isZhLang() {
+    try {
+      const attr = String(document.documentElement?.getAttribute?.('data-ag-lang') || '').trim().toLowerCase();
+      if (attr === 'en' || attr.startsWith('en-')) return false;
+      if (attr.startsWith('zh')) return true;
+    } catch (e) {}
+    for (const header of document.querySelectorAll?.('[data-testid="section-header"]') || []) {
+      const text = String(header?.innerText || header?.textContent || '').trim();
+      if (!text) continue;
+      if (/[\u4e00-\u9fff]/.test(text)) return true;
+      if (/^(projects|pinned conversations)$/i.test(text)) return false;
+    }
+    if (/^zh/i.test(navigator.language || '')) return true;
+    const lang = document.documentElement?.lang || '';
+    return lang ? /^zh/i.test(lang) : true;
+  }
+
+  function copy() {
+    return isZhLang()
+      ? {
+          pasteSetting: '长文本粘贴转附件',
+          pasteSettingDesc: '超过 2000 字时转为 pasted-N.txt 附件',
+          oversizedSetting: '大文件拖入转引用',
+          oversizedSettingDesc: '超过 20 MB 的文件拖入输入框时插入原生引用',
+          folderSetting: '侧边栏拖入文件夹',
+          folderSettingDesc: '把文件夹拖到侧边栏时直接创建项目',
+          fileMenuSetting: '文件右键菜单',
+          fileMenuSettingDesc: '在文件链接上提供引用、打开方式和复制操作',
+          sshSetting: 'SSH 命令粘贴',
+          sshSettingDesc: '在 SSH 连接框粘贴完整 ssh 命令时只填入地址',
+          pastedAttached: '长文本已转为附件',
+          pastedFailed: '无法自动引用粘贴文本',
+          manualSave: '原文仍在剪贴板，请保存为文件后手动引用。',
+          sshFilled: '已填入 SSH 地址。若需要密码，请在点击连接后的原生弹窗输入。',
+          sshFormat: '请粘贴 ssh -p 端口 用户@主机，或直接输入 SSH 地址。',
+          dropProject: '松开以创建项目',
+          createdProject: '已创建项目',
+          createdProjects: '已创建 {count} 个项目',
+          existingProject: '项目已存在，已为你定位',
+          onlyFolders: '仅支持拖入文件夹创建项目',
+          onlyFoldersDesc: '请从文件管理器拖入文件夹到侧边栏。',
+          createFailed: '创建项目失败',
+          largeInserted: '大文件已作为引用插入',
+          largeInsertedMany: '已作为引用插入 {count} 个大文件',
+          attachFailed: '引用到输入框失败',
+          attach: '引用到输入框',
+          openWith: '打开方式',
+          reveal: '打开所在文件夹',
+          copyFile: '复制文件',
+          copyPath: '复制路径',
+          copiedFile: '已复制文件',
+          copiedPath: '已复制文件路径',
+          openFailed: '打开文件失败',
+          revealFailed: '打开文件夹失败',
+          copyFailed: '复制失败',
+          detecting: '正在探测本机应用…',
+          noApps: '未检测到可用应用',
+          bridgeUnavailable: '文件桥未就绪，请确认皮肤 daemon 正在运行',
+          defaultApp: '默认应用',
+          fileExplorer: '文件资源管理器',
+          terminal: '终端'
+        }
+      : {
+          pasteSetting: 'Collapse long pastes',
+          pasteSettingDesc: 'Attach text over 2,000 characters as pasted-N.txt',
+          oversizedSetting: 'Large file references',
+          oversizedSettingDesc: 'Insert a native reference when dropping files over 20 MB',
+          folderSetting: 'Drop folders on sidebar',
+          folderSettingDesc: 'Create a project when a folder is dropped on the sidebar',
+          fileMenuSetting: 'File context menu',
+          fileMenuSettingDesc: 'Attach, open with, reveal and copy file links',
+          sshSetting: 'SSH command paste',
+          sshSettingDesc: 'Keep only the destination when pasting a full ssh command',
+          pastedAttached: 'Long text attached',
+          pastedFailed: 'Could not attach pasted text',
+          manualSave: 'The text is still on your clipboard. Save it as a file and attach it manually.',
+          sshFilled: 'SSH address filled. Enter the password in the native prompt if requested.',
+          sshFormat: 'Paste ssh -p PORT user@host, or enter an SSH address.',
+          dropProject: 'Drop to create project',
+          createdProject: 'Project created',
+          createdProjects: 'Created {count} projects',
+          existingProject: 'Project already exists; located it',
+          onlyFolders: 'Drop a folder to create a project',
+          onlyFoldersDesc: 'Drag a folder from your file manager onto the sidebar.',
+          createFailed: 'Failed to create project',
+          largeInserted: 'Large file inserted as reference',
+          largeInsertedMany: 'Inserted {count} large file references',
+          attachFailed: 'Failed to attach file',
+          attach: 'Attach to chat',
+          openWith: 'Open with',
+          reveal: 'Open containing folder',
+          copyFile: 'Copy file',
+          copyPath: 'Copy path',
+          copiedFile: 'File copied',
+          copiedPath: 'File path copied',
+          openFailed: 'Failed to open file',
+          revealFailed: 'Failed to open folder',
+          copyFailed: 'Copy failed',
+          detecting: 'Detecting installed apps…',
+          noApps: 'No local apps available',
+          bridgeUnavailable: 'File bridge unavailable. Check that the skin daemon is running',
+          defaultApp: 'Default app',
+          fileExplorer: 'File Explorer',
+          terminal: 'Terminal'
+        };
+  }
+
+  function normalizePrefs(value) {
+    const source = value && typeof value === 'object' ? value : {};
+    const result = {};
+    for (const key of Object.keys(DEFAULT_PREFS)) {
+      result[key] = source[key] === undefined ? DEFAULT_PREFS[key] : Boolean(source[key]);
+    }
+    return result;
+  }
+
+  function readPrefs() {
+    try {
+      const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
+      return normalizePrefs(raw ? JSON.parse(raw) : null);
+    } catch (e) {
+      return { ...DEFAULT_PREFS };
+    }
+  }
+
+  function savePrefs() {
+    try {
+      window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
+    } catch (e) {}
+  }
+
+  function notify(message, tone = 'error') {
+    if (typeof window.__agForestPowerToolsNotify === 'function') {
+      window.__agForestPowerToolsNotify(message, tone);
+      return;
+    }
+    if (!document.body) return;
+    let node = document.getElementById('ag-it-toast');
+    if (!node) {
+      node = document.createElement('div');
+      node.id = 'ag-it-toast';
+      node.setAttribute('role', 'status');
+      node.setAttribute('data-ag-plugin-ui', '1');
+      node.setAttribute('data-ag-no-i18n', '1');
+      document.body.appendChild(node);
+    }
+    node.dataset.tone = tone;
+    node.textContent = message;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toastTimer = null;
+      node?.remove?.();
+    }, tone === 'error' ? 5200 : 2400);
+  }
+
+  function format(template, values) {
+    return String(template).replace(/\{(\w+)\}/g, (_, key) => String(values?.[key] ?? ''));
+  }
+
+  // ------------------------------------------------------------ daemon bridge
+
+  async function fileRpc(method, extra = {}, timeoutMs = 20000) {
+    const config = window.__AG_FOREST_FILE_BRIDGE__;
+    if (!config?.port || !config?.token) throw new Error(copy().bridgeUnavailable);
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    try {
+      const response = await fetch(`http://127.0.0.1:${config.port}/rpc`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-ag-forest-token': config.token
+        },
+        body: JSON.stringify({ method, ...extra }),
+        signal: controller?.signal
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || payload?.ok === false) {
+        throw new Error(payload?.error || `HTTP ${response.status}`);
+      }
+      return payload;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  // ------------------------------------------------------------- paste collapse
+
+  function fallbackInsertPastedText(editable, pasted, editor) {
+    try {
+      editor?.focus?.();
+    } catch (e) {}
+    try {
+      editable?.focus?.();
+    } catch (e) {}
+    let inserted = false;
+    if (typeof document.execCommand === 'function') {
+      try {
+        inserted = Boolean(document.execCommand('insertText', false, pasted));
+      } catch (e) {
+        inserted = false;
+      }
+    }
+    if (!inserted && typeof editable?.dispatchEvent === 'function') {
+      const view = document.defaultView || window;
+      const InputEventCtor = view?.InputEvent || globalThis.InputEvent;
+      let event = null;
+      if (typeof InputEventCtor === 'function') {
+        try {
+          event = new InputEventCtor('beforeinput', {
+            inputType: 'insertText',
+            data: pasted,
+            bubbles: true,
+            cancelable: true
+          });
+        } catch (e) {
+          event = null;
+        }
+      }
+      if (!event) {
+        event = {
+          type: 'beforeinput',
+          inputType: 'insertText',
+          data: pasted,
+          bubbles: true,
+          cancelable: true
+        };
+      }
+      try {
+        editable.dispatchEvent(event);
+      } catch (e) {}
+    }
+  }
+
+  async function attachOversizedPaste(editable, blob) {
+    const t = copy();
+    if (!blob || blob.size > PASTE_FILE_MAX_BYTES || !bridge.canAttachMention(editable)) {
+      notify(t.manualSave, 'warning');
+      return;
+    }
+    const route = location.pathname;
+    const cascadeId = bridge.getComposerCascadeId(editable);
+    let file = null;
+    let failure = '';
+    try {
+      const base64 = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(',', 2)[1] || '');
+        reader.onerror = () => reject(reader.error || new Error('读取剪贴板失败'));
+        reader.readAsDataURL(blob);
+      });
+      file = await fileRpc('file.savePastedText', { base64 }, 30000);
+      if (
+        !disposed &&
+        prefs.paste &&
+        editable.isConnected &&
+        route === location.pathname &&
+        cascadeId === bridge.getComposerCascadeId(editable)
+      ) {
+        await bridge.attachFileToComposer(file, editable);
+        notify(t.pastedAttached, 'success');
+        return;
+      }
+    } catch (error) {
+      failure = String(error?.message || error);
+    }
+    if (file?.path) {
+      notify(`${t.manualSave}\n${file.path}`, failure ? 'error' : 'warning');
+    } else {
+      notify(failure ? `${t.manualSave}\n${failure}` : t.manualSave, 'error');
+    }
+  }
+
+  function onPaste(event) {
+    if (disposed || !prefs.paste || !event || event.defaultPrevented) return;
+    const rawTarget = event.target;
+    const target = rawTarget?.nodeType === 3 ? rawTarget.parentElement : rawTarget;
+    if (!target || typeof target.closest !== 'function') return;
+    if (target.closest(PASTE_EXCLUDED_SELECTOR)) return;
+    const editable = target.closest('[contenteditable="true"]');
+    if (!editable || !editable.closest(PASTE_ROOT_SELECTOR)) return;
+    const clipboard = event.clipboardData;
+    if (!clipboard) return;
+    if (clipboard.files?.length) return;
+    if (Array.from(clipboard.items || []).some((item) => item?.kind === 'file')) return;
+    const pasted = typeof clipboard.getData === 'function' ? String(clipboard.getData('text/plain') || '') : '';
+    if (!pasted || pasted.length < PASTE_THRESHOLD) return;
+    const blob = typeof Blob === 'function' ? new Blob([pasted]) : null;
+    const byteLength =
+      blob?.size ??
+      (typeof TextEncoder === 'function' ? new TextEncoder().encode(pasted).length : pasted.length);
+    if (byteLength > PASTE_COLLAPSE_MAX_BYTES) {
+      event.preventDefault?.();
+      event.stopImmediatePropagation?.();
+      void attachOversizedPaste(editable, blob);
+      return;
+    }
+    const targetComposer = bridge.getComposer(editable);
+    const box = targetComposer?.box;
+    if (!box || typeof box.attachFiles !== 'function') return;
+    if (!bridge.composerSupportsTextAttach(editable)) return;
+    const existing = Array.isArray(box.getMediaAttachments?.()) ? box.getMediaAttachments() : [];
+    if (existing.length >= PASTE_MAX_ATTACHMENTS) return;
+    const taken = new Set(
+      existing
+        .map((item) => String(item?.description || item?.name || item?.fileName || '').trim().toLowerCase())
+        .filter(Boolean)
+    );
+    let sequence = 1;
+    while (taken.has(`pasted-${sequence}.txt`)) sequence++;
+    const file = new File([pasted], `pasted-${sequence}.txt`, { type: 'text/plain' });
+    event.preventDefault?.();
+    event.stopImmediatePropagation?.();
+    try {
+      Promise.resolve(box.attachFiles([file])).catch(() => {
+        fallbackInsertPastedText(editable, pasted, targetComposer?.editor);
+      });
+    } catch (e) {
+      fallbackInsertPastedText(editable, pasted, targetComposer?.editor);
+    }
+  }
+
+  // --------------------------------------------------------- oversized drop
+
+  function pointInElement(element, event) {
+    if (!element || !event || !Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return false;
+    const rect = element.getBoundingClientRect?.();
+    if (!rect || !(rect.width > 0) || !(rect.height > 0)) return false;
+    return (
+      event.clientX >= rect.left &&
+      event.clientX <= (Number.isFinite(rect.right) ? rect.right : rect.left + rect.width) &&
+      event.clientY >= rect.top &&
+      event.clientY <= (Number.isFinite(rect.bottom) ? rect.bottom : rect.top + rect.height)
+    );
+  }
+
+  function isExternalFileDrag(dataTransfer, internal = false) {
+    if (!dataTransfer || internal) return false;
+    const types = dataTransfer.types;
+    if (types) {
+      if (typeof types.contains === 'function' && types.contains('Files')) return true;
+      try {
+        if (Array.from(types).includes('Files')) return true;
+      } catch (e) {}
+    }
+    return Boolean(dataTransfer.files?.length);
+  }
+
+  function findSidebarElement(target, event) {
+    const direct =
+      target?.closest?.(SIDEBAR_SELECTOR) ||
+      target?.closest?.('.bg-sidebar');
+    if (direct) return direct.closest?.('[data-testid="conversation-list-sidebar"], aside, .bg-sidebar') || direct;
+    const sidebar = document.querySelector('[data-testid="conversation-list-sidebar"]');
+    if (sidebar && pointInElement(sidebar, event)) return sidebar;
+    return null;
+  }
+
+  function findComposerDropTarget(target, event) {
+    if (findSidebarElement(target, event)) return null;
+    const direct = target?.closest?.(COMPOSER_DIRECT_SELECTOR);
+    if (direct) return direct;
+    if (target?.closest?.(COMPOSER_EXCLUDED_SELECTOR)) return null;
+    const dialog = target?.closest?.(COMPOSER_DIALOG_SELECTOR);
+    if (dialog) return dialog.querySelector?.(COMPOSER_DIRECT_SELECTOR) || null;
+    const view = target?.closest?.(COMPOSER_VIEW_SELECTOR);
+    if (view) return view.querySelector?.(COMPOSER_DIRECT_SELECTOR) || view;
+    const main = target?.closest?.('main');
+    if (main) {
+      const input = main.querySelector?.(COMPOSER_DIRECT_SELECTOR);
+      if (input) return input;
+    }
+    for (const element of document.querySelectorAll?.(`${COMPOSER_DIRECT_SELECTOR}, ${COMPOSER_VIEW_SELECTOR}`) || []) {
+      if (pointInElement(element, event)) return element.querySelector?.(COMPOSER_DIRECT_SELECTOR) || element;
+    }
+    return null;
+  }
+
+  function fileName(rawPath) {
+    const clean = String(rawPath || '').replace(/[\\/]+$/, '');
+    if (!clean) return '';
+    const parts = clean.split(/[\\/]/).filter(Boolean);
+    return parts.length ? parts[parts.length - 1] : '';
+  }
+
+  function partitionDroppedFiles(dataTransfer, { getPathForFile, maxBytes = OVERSIZED_THRESHOLD_BYTES } = {}) {
+    const oversizedRefs = [];
+    const normalFiles = [];
+    const unresolvedOversized = [];
+    if (!dataTransfer) return { oversizedRefs, normalFiles, unresolvedOversized };
+    const threshold = Number.isFinite(Number(maxBytes)) && Number(maxBytes) > 0
+      ? Number(maxBytes)
+      : OVERSIZED_THRESHOLD_BYTES;
+    const files = Array.from(dataTransfer.files || []);
+    const items = Array.from(dataTransfer.items || []).filter((item) => !item?.kind || item.kind === 'file');
+    const count = Math.max(files.length, items.length);
+    const seen = new Set();
+
+    for (let index = 0; index < count; index++) {
+      const item = items[index] || null;
+      let file = files[index] || null;
+      if (!file && typeof item?.getAsFile === 'function') {
+        try {
+          file = item.getAsFile() || null;
+        } catch (e) {}
+      }
+      if (!file) continue;
+      let entry = null;
+      if (typeof item?.webkitGetAsEntry === 'function') {
+        try {
+          entry = item.webkitGetAsEntry() || null;
+        } catch (e) {}
+      }
+      const isDirectory = Boolean(entry?.isDirectory);
+      const size = Number(file.size);
+      if (isDirectory || !Number.isFinite(size) || size <= threshold) {
+        normalFiles.push(file);
+        continue;
+      }
+      let rawPath = '';
+      if (typeof getPathForFile === 'function') {
+        try {
+          rawPath = String(getPathForFile(file) || '');
+        } catch (e) {}
+      }
+      if (!rawPath && typeof file.path === 'string') rawPath = file.path;
+      rawPath = rawPath.trim();
+      const uri = rawPath ? bridge.localPathToFileUri(rawPath) : '';
+      if (!uri) {
+        unresolvedOversized.push(file);
+        continue;
+      }
+      if (seen.has(uri)) continue;
+      seen.add(uri);
+      oversizedRefs.push({
+        file,
+        path: rawPath,
+        uri,
+        name: String(file.name || fileName(rawPath) || '').trim(),
+        size
+      });
+    }
+    return { oversizedRefs, normalFiles, unresolvedOversized };
+  }
+
+  function dismissNativeOverlay(target) {
+    if (!target || typeof target.dispatchEvent !== 'function') return;
+    const view = document.defaultView || window;
+    const DragEventCtor = view?.DragEvent || globalThis.DragEvent;
+    const EventCtor = view?.Event || globalThis.Event;
+    const DataTransferCtor = view?.DataTransfer || globalThis.DataTransfer;
+    try {
+      if (DragEventCtor) {
+        const empty = DataTransferCtor ? new DataTransferCtor() : undefined;
+        target.dispatchEvent(new DragEventCtor('dragleave', {
+          bubbles: true,
+          cancelable: true,
+          relatedTarget: null,
+          ...(empty ? { dataTransfer: empty } : {})
+        }));
+        target.dispatchEvent(new DragEventCtor('dragend', {
+          bubbles: true,
+          ...(empty ? { dataTransfer: empty } : {})
+        }));
+      } else if (EventCtor) {
+        target.dispatchEvent(new EventCtor('dragleave', { bubbles: true, cancelable: true }));
+        target.dispatchEvent(new EventCtor('dragend', { bubbles: true }));
+      }
+    } catch (e) {}
+  }
+
+  function forwardViaSyntheticDrop(target, files) {
+    const view = document.defaultView || window;
+    const DragEventCtor = view?.DragEvent || globalThis.DragEvent;
+    const DataTransferCtor = view?.DataTransfer || globalThis.DataTransfer;
+    if (!target || !DragEventCtor || !DataTransferCtor || !files?.length) return false;
+    try {
+      const dataTransfer = new DataTransferCtor();
+      for (const file of files) dataTransfer.items.add(file);
+      target.dispatchEvent(new DragEventCtor('drop', {
+        bubbles: true,
+        cancelable: true,
+        dataTransfer
+      }));
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function runBypassing(fn) {
+    bypassingSyntheticDrop = true;
+    try {
+      return fn();
+    } finally {
+      bypassingSyntheticDrop = false;
+    }
+  }
+
+  async function onComposerDrop(event) {
+    if (bypassingSyntheticDrop) return;
+    const wasInternal = internalDragActive;
+    internalDragActive = false;
+    if (disposed || !prefs.oversizedDrop || event?.defaultPrevented) return;
+    if (!isExternalFileDrag(event?.dataTransfer, wasInternal)) return;
+    const target = findComposerDropTarget(event.target, event);
+    if (!target) return;
+    const { oversizedRefs, normalFiles, unresolvedOversized } = partitionDroppedFiles(event.dataTransfer, {
+      getPathForFile: (file) => globalThis.electronNative?.getPathForFile?.(file) || file?.path || '',
+      maxBytes: OVERSIZED_THRESHOLD_BYTES
+    });
+    if (!oversizedRefs.length) return;
+    if (!bridge.canAttachMention(target)) return;
+    event.preventDefault?.();
+    event.stopPropagation?.();
+
+    const passthrough = [...normalFiles, ...unresolvedOversized];
+    const overlayTarget = event.target || target;
+    let forwardedError = null;
+    if (!passthrough.length) {
+      runBypassing(() => dismissNativeOverlay(overlayTarget));
+    } else {
+      let forwarded = false;
+      try {
+        const box = bridge.getComposer(target)?.box;
+        if (box?.attachFiles) {
+          await box.attachFiles(passthrough);
+          forwarded = true;
+        }
+      } catch (error) {
+        forwardedError = error;
+      }
+      if (!forwarded) {
+        const sent = runBypassing(() => forwardViaSyntheticDrop(overlayTarget, passthrough));
+        if (!sent) runBypassing(() => dismissNativeOverlay(overlayTarget));
+      } else {
+        runBypassing(() => dismissNativeOverlay(overlayTarget));
+      }
+    }
+    if (disposed) return;
+
+    try {
+      for (const entry of oversizedRefs) {
+        await bridge.attachFileToComposer({
+          mode: 'mention',
+          kind: 'file',
+          uri: entry.uri,
+          path: entry.path,
+          name: entry.name,
+          size: entry.size,
+          oversized: true
+        }, target);
+      }
+      const names = oversizedRefs.map((item) => item.name || item.path).filter(Boolean).join(', ');
+      notify(
+        oversizedRefs.length === 1
+          ? `${copy().largeInserted}\n${names}`
+          : `${format(copy().largeInsertedMany, { count: oversizedRefs.length })}\n${names}`,
+        'success'
+      );
+      if (forwardedError) {
+        notify(`${copy().attachFailed}\n${String(forwardedError?.message || forwardedError)}`, 'error');
+      }
+    } catch (error) {
+      notify(`${copy().attachFailed}\n${String(error?.message || error)}`, 'error');
+    }
+  }
+
+  // ---------------------------------------------------------- sidebar folder drop
+
+  function hideSidebarOverlay() {
+    activeSidebar = null;
+    sidebarOverlay?.remove?.();
+    sidebarOverlay = null;
+  }
+
+  function showSidebarOverlay(sidebar) {
+    activeSidebar = sidebar;
+    const rect = sidebar.getBoundingClientRect?.();
+    if (!rect || rect.width <= 0 || rect.height <= 0 || !document.body) return;
+    if (!sidebarOverlay) {
+      sidebarOverlay = document.createElement('div');
+      sidebarOverlay.className = 'ag-it-sidebar-drop-overlay';
+      sidebarOverlay.setAttribute('data-ag-it-sidebar-drop', '1');
+      sidebarOverlay.setAttribute('data-ag-plugin-ui', '1');
+      sidebarOverlay.setAttribute('data-ag-no-i18n', '1');
+      const badge = document.createElement('div');
+      badge.className = 'ag-it-sidebar-drop-badge';
+      sidebarOverlay.appendChild(badge);
+      document.body.appendChild(sidebarOverlay);
+    }
+    const badge = sidebarOverlay.firstElementChild;
+    if (badge) badge.textContent = copy().dropProject;
+    Object.assign(sidebarOverlay.style, {
+      left: `${Math.round(rect.left)}px`,
+      top: `${Math.round(rect.top)}px`,
+      width: `${Math.round(rect.width)}px`,
+      height: `${Math.round(rect.height)}px`
+    });
+  }
+
+  function extractDroppedEntries(dataTransfer) {
+    if (!dataTransfer) return [];
+    const files = Array.from(dataTransfer.files || []);
+    const items = Array.from(dataTransfer.items || []).filter((item) => !item?.kind || item.kind === 'file');
+    const count = Math.max(files.length, items.length);
+    const result = [];
+    const seen = new Set();
+    for (let index = 0; index < count; index++) {
+      const item = items[index] || null;
+      let file = files[index] || null;
+      if (!file && typeof item?.getAsFile === 'function') {
+        try {
+          file = item.getAsFile() || null;
+        } catch (e) {}
+      }
+      let rawPath = '';
+      if (file && typeof globalThis.electronNative?.getPathForFile === 'function') {
+        try {
+          rawPath = String(globalThis.electronNative.getPathForFile(file) || '');
+        } catch (e) {}
+      }
+      if (!rawPath && typeof file?.path === 'string') rawPath = file.path;
+      const key = rawPath ? bridge.normalizeFolderUri(rawPath) || rawPath : '';
+      if (key && seen.has(key)) continue;
+      if (key) seen.add(key);
+      let entry = null;
+      if (typeof item?.webkitGetAsEntry === 'function') {
+        try {
+          entry = item.webkitGetAsEntry() || null;
+        } catch (e) {}
+      }
+      result.push({
+        path: rawPath,
+        name: String(file?.name || entry?.name || '').trim(),
+        entryIsDir: entry ? Boolean(entry.isDirectory) : null,
+        entryIsFile: entry ? Boolean(entry.isFile) : null
+      });
+    }
+    return result;
+  }
+
+  function onSidebarDragOver(event) {
+    if (disposed || !prefs.folderDrop || !isExternalFileDrag(event?.dataTransfer, internalDragActive)) {
+      if (sidebarOverlay) hideSidebarOverlay();
+      return;
+    }
+    const sidebar = findSidebarElement(event.target, event);
+    if (!sidebar) {
+      if (sidebarOverlay) hideSidebarOverlay();
+      return;
+    }
+    event.preventDefault?.();
+    event.stopPropagation?.();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+    showSidebarOverlay(sidebar);
+  }
+
+  async function onSidebarDrop(event) {
+    const wasInternal = internalDragActive;
+    internalDragActive = false;
+    hideSidebarOverlay();
+    if (disposed || !prefs.folderDrop || !isExternalFileDrag(event?.dataTransfer, wasInternal)) return;
+    const sidebar = findSidebarElement(event.target, event);
+    if (!sidebar) return;
+    event.preventDefault?.();
+    event.stopPropagation?.();
+    if (droppingFolder) return;
+    const entries = extractDroppedEntries(event.dataTransfer);
+    if (!entries.length) return;
+    droppingFolder = true;
+    try {
+      const result = await bridge.createProjectsFromDroppedEntries(entries, { pin: false });
+      if (disposed || !prefs.folderDrop) return;
+      const created = Array.isArray(result?.created) ? result.created : [];
+      const existing = Array.isArray(result?.existing) ? result.existing : [];
+      const targets = [...created, ...existing];
+      if (targets.length) {
+        cancelHighlight?.();
+        cancelHighlight = bridge.highlightProjects(targets, { primary: result?.target || targets[targets.length - 1] });
+      }
+      if (created.length === 1) {
+        notify(`${copy().createdProject}\n${created[0].name}`, 'success');
+      } else if (created.length > 1) {
+        notify(
+          `${format(copy().createdProjects, { count: created.length })}\n${created.map((item) => item.name).join(', ')}`,
+          'success'
+        );
+      } else if (existing.length) {
+        notify(`${copy().existingProject}\n${existing.map((item) => item.name).join(', ')}`, 'success');
+      } else {
+        notify(`${copy().onlyFolders}\n${copy().onlyFoldersDesc}`, 'warning');
+      }
+    } catch (error) {
+      notify(`${copy().createFailed}\n${String(error?.message || error)}`, 'error');
+    } finally {
+      droppingFolder = false;
+    }
+  }
+
+  function onSidebarDragLeave(event) {
+    if (!activeSidebar) return;
+    if (event.relatedTarget == null) {
+      hideSidebarOverlay();
+      return;
+    }
+    if (activeSidebar.contains?.(event.relatedTarget)) return;
+    hideSidebarOverlay();
+  }
+
+  // --------------------------------------------------------------- SSH paste
+
+  function sshCommandDestination(text) {
+    const input = String(text || '').trimStart();
+    if (!/^ssh(?:\.exe)?(?=\s|$)/i.test(input)) return null;
+    const line = input.split(/[\r\n]/, 1)[0].trimEnd();
+    const match =
+      /^(?:ssh(?:\.exe)?)[ \t]+(?:-p[ \t]*([0-9]{1,5})[ \t]+)?(?:--[ \t]+)?((?:[A-Za-z0-9_][A-Za-z0-9._-]*@)*)([A-Za-z0-9_][A-Za-z0-9._-]*|\[[0-9A-Fa-f:.]+(?:%[A-Za-z0-9._-]+)?\])(?::([0-9]{1,5}))?(?=[ \t]|$)/i.exec(
+        line
+      );
+    if (!match) return '';
+    const optionPort = match[1];
+    const user = match[2];
+    const host = match[3];
+    const destinationPort = match[4];
+    const port = Number(optionPort ?? destinationPort);
+    if ((optionPort && destinationPort) || ((optionPort || destinationPort) && !(port >= 1 && port <= 65535))) {
+      return '';
+    }
+    return `${user}${host}${port ? `:${port}` : ''}`;
+  }
+
+  function onSshPaste(event) {
+    if (disposed || !prefs.sshPaste) return;
+    const input = event.target;
+    if (!input?.matches?.('input[data-testid="ssh-connect-host-input"]') || input.readOnly || input.disabled) return;
+    const dialog = input.closest('[data-testid="ssh-connect-dialog"]');
+    if (!dialog) return;
+    const destination = sshCommandDestination(event.clipboardData?.getData('text/plain') ?? '');
+    if (destination === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (destination) {
+      const view = document.defaultView || window;
+      Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, 'value').set.call(input, destination);
+      input.dispatchEvent(new view.Event('input', { bubbles: true }));
+    }
+    let status = dialog.querySelector('[data-ag-it-ssh-status]');
+    if (!status) {
+      status = document.createElement('p');
+      status.className = 'ag-it-ssh-status';
+      status.setAttribute('data-ag-it-ssh-status', '1');
+      status.setAttribute('role', 'status');
+      status.setAttribute('data-ag-plugin-ui', '1');
+      status.setAttribute('data-ag-no-i18n', '1');
+      dialog.appendChild(status);
+    }
+    status.textContent = destination ? copy().sshFilled : copy().sshFormat;
+  }
+
+  // -------------------------------------------------------------- file menu
+
+  function menuIcon(name) {
+    const paths = {
+      attach: '<path d="M8.5 12.5 14 7a2.8 2.8 0 0 0-4-4l-6 6a4.5 4.5 0 0 0 6.4 6.4l6.2-6.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/>',
+      open: '<path d="M14 4h6v6M20 4l-9 9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/>',
+      folder: '<path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 19 18H5a1.5 1.5 0 0 1-1.5-1.5v-9Z" stroke="currentColor" stroke-width="1.7" fill="none"/>',
+      copy: '<rect x="8" y="8" width="11" height="11" rx="1.6" stroke="currentColor" stroke-width="1.7" fill="none"/><path d="M16 8V5.6A1.6 1.6 0 0 0 14.4 4H5.6A1.6 1.6 0 0 0 4 5.6v8.8A1.6 1.6 0 0 0 5.6 16H8" stroke="currentColor" stroke-width="1.7" fill="none"/>',
+      link: '<path d="M10 14a4 4 0 0 0 5.7 0l2.3-2.3a4 4 0 0 0-5.7-5.7L11 7.3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/><path d="M14 10a4 4 0 0 0-5.7 0L6 12.3a4 4 0 0 0 5.7 5.7l1.3-1.3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/>'
+    };
+    return `<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">${paths[name] || paths.link}</svg>`;
+  }
+
+  function closeFileMenu() {
+    fileMenuAbort?.abort?.();
+    fileMenuAbort = null;
+    if (fileSubmenuTimer) {
+      clearTimeout(fileSubmenuTimer);
+      fileSubmenuTimer = null;
+    }
+    fileMenuSub?.remove?.();
+    fileMenuSub = null;
+    fileMenu?.remove?.();
+    fileMenu = null;
+  }
+
+  function appLabel(app) {
+    const t = copy();
+    if (app.id === 'default') return t.defaultApp;
+    if (app.id === 'explorer') return app.label === 'Finder' ? 'Finder' : t.fileExplorer;
+    if (app.id === 'terminal') return t.terminal;
+    return app.label;
+  }
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (e) {
+      try {
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        const ok = document.execCommand('copy');
+        area.remove();
+        return ok;
+      } catch (error) {
+        return false;
+      }
+    }
+  }
+
+  function showFileSubmenu(anchor, apps) {
+    fileMenuSub?.remove?.();
+    fileMenuSub = null;
+    const t = copy();
+    const submenu = document.createElement('div');
+    submenu.className = 'ag-it-file-submenu';
+    submenu.setAttribute('role', 'menu');
+    submenu.setAttribute('data-ag-it-file-menu-sub', '1');
+    submenu.setAttribute('data-ag-plugin-ui', '1');
+    submenu.setAttribute('data-ag-no-i18n', '1');
+    const rect = anchor.getBoundingClientRect();
+    const width = 204;
+    const estimatedHeight = Math.min(340, (apps?.length || 4) * 32 + 18);
+    const left = rect.right + width + 4 <= window.innerWidth ? rect.right + 4 : Math.max(8, rect.left - width - 4);
+    const top = Math.max(8, Math.min(rect.top - 4, window.innerHeight - estimatedHeight - 8));
+    Object.assign(submenu.style, { left: `${left}px`, top: `${top}px` });
+
+    if (apps === null) {
+      const loading = document.createElement('div');
+      loading.className = 'ag-it-file-menu-empty';
+      loading.textContent = t.detecting;
+      submenu.appendChild(loading);
+    } else if (!apps.length) {
+      const empty = document.createElement('div');
+      empty.className = 'ag-it-file-menu-empty';
+      empty.textContent = t.noApps;
+      submenu.appendChild(empty);
+    } else {
+      const editors = apps.filter((app) => app.kind === 'editor');
+      const others = apps.filter((app) => app.kind !== 'editor');
+      const append = (app) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'ag-it-file-menu-item';
+        button.setAttribute('role', 'menuitem');
+        button.setAttribute('data-ag-it-open-with', app.id);
+        button.innerHTML = `${menuIcon('open')}<span>${appLabel(app)}</span>`;
+        button.addEventListener('click', () => {
+          const target = fileMenu?.dataset?.uri || '';
+          const line = Number(fileMenu?.dataset?.line || 0) || null;
+          const column = Number(fileMenu?.dataset?.column || 0) || null;
+          closeFileMenu();
+          void fileRpc('file.openWith', { uri: target, appId: app.id, line, column }).catch((error) => {
+            notify(`${copy().openFailed}\n${String(error?.message || error)}`, 'error');
+          });
+        });
+        submenu.appendChild(button);
+      };
+      editors.forEach(append);
+      if (editors.length && others.length) {
+        const separator = document.createElement('div');
+        separator.className = 'ag-it-file-menu-sep';
+        submenu.appendChild(separator);
+      }
+      others.forEach(append);
+    }
+    document.body.appendChild(submenu);
+    fileMenuSub = submenu;
+    submenu.addEventListener('mouseenter', () => {
+      if (fileSubmenuTimer) {
+        clearTimeout(fileSubmenuTimer);
+        fileSubmenuTimer = null;
+      }
+    });
+  }
+
+  function showFileMenu({ x, y, uri, isDirectory = false, source }) {
+    closeFileMenu();
+    const t = copy();
+    const parsed = bridge.parseFileUriAnchor(uri);
+    const menu = document.createElement('div');
+    menu.className = 'ag-it-file-menu';
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('data-ag-it-file-menu', '1');
+    menu.setAttribute('data-ag-plugin-ui', '1');
+    menu.setAttribute('data-ag-no-i18n', '1');
+    menu.dataset.uri = parsed.uri || uri;
+    menu.dataset.line = parsed.line ? String(parsed.line) : '';
+    menu.dataset.column = parsed.column ? String(parsed.column) : '';
+    fileMenu = menu;
+
+    const appendItem = (label, icon, onClick, testid) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'ag-it-file-menu-item';
+      button.setAttribute('role', 'menuitem');
+      if (testid) button.setAttribute('data-ag-it-file-action', testid);
+      button.innerHTML = `${menuIcon(icon)}<span>${label}</span>`;
+      button.addEventListener('click', onClick);
+      menu.appendChild(button);
+      return button;
+    };
+
+    appendItem(t.attach, 'attach', () => {
+      const target = menu.dataset.uri;
+      closeFileMenu();
+      void fileRpc('file.attach', { uri: target, isDirectory: Boolean(isDirectory) })
+        .then((file) => bridge.attachFileToComposer(file, source))
+        .catch((error) => notify(`${t.attachFailed}\n${String(error?.message || error)}`, 'error'));
+    }, 'attach');
+
+    const openRow = document.createElement('div');
+    openRow.className = 'ag-it-file-menu-row';
+    const openButton = document.createElement('button');
+    openButton.type = 'button';
+    openButton.className = 'ag-it-file-menu-item';
+    openButton.setAttribute('role', 'menuitem');
+    openButton.setAttribute('data-ag-it-file-action', 'open-with');
+    openButton.innerHTML = `${menuIcon('open')}<span>${t.openWith}</span><span class="ag-it-file-menu-chevron">›</span>`;
+    openRow.appendChild(openButton);
+    menu.appendChild(openRow);
+    let appsRequested = false;
+    const revealSubmenu = () => {
+      showFileSubmenu(openRow, fileMenuApps);
+      if (!appsRequested) {
+        appsRequested = true;
+        fileMenuAppsPromise ||= fileRpc('file.openWithList', {}, 10000)
+          .then((result) => {
+            fileMenuApps = Array.isArray(result?.apps) ? result.apps : [];
+            return fileMenuApps;
+          })
+          .catch(() => {
+            fileMenuApps = [];
+            return fileMenuApps;
+          });
+        void fileMenuAppsPromise.then((apps) => {
+          if (fileMenu && openRow.isConnected) showFileSubmenu(openRow, apps);
+        });
+      }
+    };
+    openButton.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      revealSubmenu();
+    });
+    openRow.addEventListener('mouseenter', () => {
+      if (fileSubmenuTimer) clearTimeout(fileSubmenuTimer);
+      revealSubmenu();
+    });
+    openRow.addEventListener('mouseleave', () => {
+      if (fileSubmenuTimer) clearTimeout(fileSubmenuTimer);
+      fileSubmenuTimer = setTimeout(() => {
+        fileSubmenuTimer = null;
+        fileMenuSub?.remove?.();
+        fileMenuSub = null;
+      }, 180);
+    });
+
+    appendItem(t.reveal, 'folder', () => {
+      const target = menu.dataset.uri;
+      closeFileMenu();
+      void fileRpc('file.reveal', { uri: target }).catch((error) => {
+        notify(`${t.revealFailed}\n${String(error?.message || error)}`, 'error');
+      });
+    }, 'reveal');
+
+    appendItem(t.copyFile, 'copy', () => {
+      const target = menu.dataset.uri;
+      closeFileMenu();
+      void fileRpc('file.copy', { uri: target })
+        .then(() => notify(t.copiedFile, 'success'))
+        .catch((error) => notify(`${t.copyFailed}\n${String(error?.message || error)}`, 'error'));
+    }, 'copy-file');
+
+    appendItem(t.copyPath, 'link', () => {
+      const target = menu.dataset.uri;
+      closeFileMenu();
+      void fileRpc('file.path', { uri: target })
+        .then((result) => copyText(result.path).then((ok) => {
+          notify(ok ? `${t.copiedPath}\n${result.path}` : t.copyFailed, ok ? 'success' : 'error');
+        }))
+        .catch((error) => notify(`${t.copyFailed}\n${String(error?.message || error)}`, 'error'));
+    }, 'copy-path');
+
+    document.body.appendChild(menu);
+    const rect = menu.getBoundingClientRect();
+    const left = Math.max(8, Math.min(x, window.innerWidth - rect.width - 8));
+    const top = Math.max(8, Math.min(y, window.innerHeight - rect.height - 8));
+    Object.assign(menu.style, { left: `${left}px`, top: `${top}px` });
+
+    fileMenuAbort = typeof AbortController === 'function' ? new AbortController() : null;
+    const signal = fileMenuAbort?.signal;
+    document.addEventListener('pointerdown', (event) => {
+      if (event.target?.closest?.('[data-ag-it-file-menu], [data-ag-it-file-menu-sub]')) return;
+      closeFileMenu();
+    }, { capture: true, signal });
+    document.addEventListener('scroll', () => closeFileMenu(), { capture: true, signal });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') closeFileMenu();
+    }, { capture: true, signal });
+    window.addEventListener('blur', () => closeFileMenu(), { signal });
+  }
+
+  function onContextMenu(event) {
+    if (disposed || !prefs.fileMenu || event.defaultPrevented) return;
+    const link = event.target?.closest?.(
+      '[data-testid="agent-response"] [data-uri^="file://"], [data-testid="agent-response"] a[href^="file://"], [data-testid="user-input-step"] [data-uri^="file://"], [data-testid="user-input-step"] a[href^="file://"]'
+    );
+    if (link) {
+      const uri = link.getAttribute('data-uri') || link.getAttribute('href') || '';
+      if (!uri) return;
+      event.preventDefault();
+      event.stopPropagation();
+      showFileMenu({ x: event.clientX, y: event.clientY, uri, source: link });
+      return;
+    }
+    const treeRow = event.target?.closest?.('[role="treeitem"]');
+    if (treeRow) {
+      const entry = bridge.fileTreeEntry(treeRow);
+      if (!entry?.uri) return;
+      event.preventDefault();
+      event.stopPropagation();
+      showFileMenu({
+        x: event.clientX,
+        y: event.clientY,
+        uri: entry.uri,
+        isDirectory: Boolean(entry.isDirectory),
+        source: treeRow
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------- settings
+
+  function settingSpecs() {
+    const t = copy();
+    return [
+      { key: 'paste', label: t.pasteSetting, description: t.pasteSettingDesc },
+      { key: 'oversizedDrop', label: t.oversizedSetting, description: t.oversizedSettingDesc },
+      { key: 'folderDrop', label: t.folderSetting, description: t.folderSettingDesc },
+      { key: 'fileMenu', label: t.fileMenuSetting, description: t.fileMenuSettingDesc },
+      { key: 'sshPaste', label: t.sshSetting, description: t.sshSettingDesc }
+    ];
+  }
+
+  function registerSettings() {
+    if (settingsRegistered) return;
+    const register = window.__agForestPowerToolsRegisterSetting;
+    if (typeof register !== 'function') return;
+    for (const spec of settingSpecs()) {
+      const unregister = register({
+        key: `input.${spec.key}`,
+        label: spec.label,
+        description: spec.description,
+        checked: () => Boolean(prefs[spec.key]),
+        onToggle: () => setPrefs({ [spec.key]: !prefs[spec.key] })
+      });
+      if (typeof unregister === 'function') settingsUnregister.push(unregister);
+    }
+    settingsRegistered = true;
+  }
+
+  function setPrefs(patch) {
+    prefs = normalizePrefs({ ...prefs, ...patch });
+    savePrefs();
+    if (!prefs.fileMenu) closeFileMenu();
+    if (!prefs.folderDrop) hideSidebarOverlay();
+    window.__agForestPowerToolsSync?.();
+  }
+
+  function handleStorage(event) {
+    if (disposed || event?.key !== PREFS_STORAGE_KEY) return;
+    prefs = readPrefs();
+    if (!prefs.fileMenu) closeFileMenu();
+    if (!prefs.folderDrop) hideSidebarOverlay();
+    window.__agForestPowerToolsSync?.();
+  }
+
+  // ------------------------------------------------------------- lifecycle
+
+  function teardown() {
+    if (disposed) return;
+    disposed = true;
+    controller?.abort?.();
+    hideSidebarOverlay();
+    closeFileMenu();
+    cancelHighlight?.();
+    cancelHighlight = null;
+    for (const unregister of settingsUnregister) {
+      try {
+        unregister();
+      } catch (e) {}
+    }
+    settingsUnregister = [];
+    settingsRegistered = false;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = null;
+    document.getElementById('ag-it-toast')?.remove();
+    try {
+      delete window.__agForestInputToolsTeardown;
+      delete window.__agForestInputToolsSync;
+      delete window.__agForestInputTools;
+    } catch (e) {
+      window.__agForestInputToolsTeardown = null;
+      window.__agForestInputToolsSync = null;
+      window.__agForestInputTools = null;
+    }
+  }
+
+  window.__agForestInputToolsTeardown = teardown;
+  window.__agForestInputToolsSync = () => {
+    if (!disposed) registerSettings();
+  };
+  window.__agForestInputTools = {
+    get: () => ({
+      ...prefs,
+      fileBridge: Boolean(window.__AG_FOREST_FILE_BRIDGE__?.port),
+      fileMenuOpen: Boolean(fileMenu),
+      sidebarOverlay: Boolean(sidebarOverlay)
+    }),
+    set: setPrefs,
+    sync: () => window.__agForestInputToolsSync?.(),
+    closeFileMenu,
+    teardown
+  };
+
+  if (ctx && ctx.__agForestPowerToolsExposeForTest) {
+    ctx.__agForestInputToolsExports = {
+      DEFAULT_PREFS,
+      PASTE_THRESHOLD,
+      OVERSIZED_THRESHOLD_BYTES,
+      normalizePrefs,
+      readPrefs,
+      savePrefs,
+      setPrefs,
+      copy,
+      sshCommandDestination,
+      partitionDroppedFiles,
+      extractDroppedEntries,
+      getPrefs: () => ({ ...prefs })
+    };
+  }
+
+  registerSettings();
+  window.addEventListener?.('storage', handleStorage, { signal });
+  document.addEventListener('paste', onPaste, { capture: true, signal });
+  document.addEventListener('paste', onSshPaste, { capture: true, signal });
+  document.addEventListener('dragstart', () => {
+    internalDragActive = true;
+    hideSidebarOverlay();
+  }, { capture: true, signal });
+  document.addEventListener('dragend', () => {
+    internalDragActive = false;
+    hideSidebarOverlay();
+  }, { capture: true, signal });
+  document.addEventListener('dragenter', onSidebarDragOver, { capture: true, signal });
+  document.addEventListener('dragover', onSidebarDragOver, { capture: true, signal });
+  document.addEventListener('dragleave', onSidebarDragLeave, { capture: true, signal });
+  document.addEventListener('drop', onSidebarDrop, { capture: true, signal });
+  document.addEventListener('drop', onComposerDrop, { capture: true, signal });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') hideSidebarOverlay();
+  }, { capture: true, signal });
+  document.addEventListener('contextmenu', onContextMenu, { capture: true, signal });
+  window.addEventListener?.('blur', () => {
+    internalDragActive = false;
+    hideSidebarOverlay();
+  }, { signal });
+
+  if (typeof ctx?.onCleanup === 'function') ctx.onCleanup(teardown);
+
+  if (document.body) {
+    registerSettings();
+  } else {
+    document.addEventListener('DOMContentLoaded', registerSettings, { once: true, signal });
+  }
+})(typeof ctx !== 'undefined' ? ctx : undefined);
