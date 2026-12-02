@@ -1324,10 +1324,11 @@ html[data-ag-skin="forest-night"] body[data-agy-theme].dark,
 html[data-ag-skin="forest-night"][data-ag-skin] body.dark,
 html[data-ag-skin="forest-night"][data-ag-skin] body[data-agy-theme].dark {
   /* 工作区（对话主区 + 右侧文件面板外框）底色改为偏绿深色；--content 同步，
-     否则文件标签页等仍取 #181B18 形成灰绿断层。 */
-  --background: #082614 !important;
-  --body-background: #082614 !important;
-  --content: #082614 !important;
+     否则文件标签页等仍取 #181B18 形成灰绿断层。
+     画布再压深一档，与 #14231C 输入区拉开层次；头尾仍是 #112820。 */
+  --background: #0F1A14 !important;
+  --body-background: #0F1A14 !important;
+  --content: #0F1A14 !important;
   --foreground: #EAEFEA !important;
   --primary: #469155 !important;
   --primary-foreground: #F7FBF7 !important;
@@ -1340,14 +1341,14 @@ html[data-ag-skin="forest-night"][data-ag-skin] body[data-agy-theme].dark {
   --bg-cursor-line: rgba(92, 184, 112, 0.08) !important;
   --fg-cursor: #74CF7B !important;
   /* 侧栏与头部同色：头部横跨菜单栏/侧栏工具行，侧栏再暗一档会在 x=342 处露出色阶断层。 */
-  --shell: #1D4033 !important;
-  --ag-titlebar-bg: #1D4033;
-  --sidebar: #1D4033 !important;
-  --vscode-sideBar-background: #1D4033 !important;
-  /* 底色抬到 #1D4033 后，原 #21463A 只差 2%，选中/悬浮会看不出来，各提亮一档。 */
-  --sidebar-secondary: #26503F !important;
-  --sidebar-muted: #21463A !important;
-  --sidebar-border: #2E5142 !important;
+  --shell: #112820 !important;
+  --ag-titlebar-bg: #112820;
+  --sidebar: #112820 !important;
+  --vscode-sideBar-background: #112820 !important;
+  /* 底色抬到 #112820 后，原 #0E211A 只差 2%，选中/悬浮会看不出来，各提亮一档。 */
+  --sidebar-secondary: #18362E !important;
+  --sidebar-muted: #0E211A !important;
+  --sidebar-border: #1E3A31 !important;
   --secondary: rgba(226, 238, 227, 0.07) !important;
   --secondary-foreground: #C5CEC6 !important;
   --muted: rgba(226, 238, 227, 0.048) !important;
@@ -1362,7 +1363,7 @@ html[data-ag-skin="forest-night"][data-ag-skin] body[data-agy-theme].dark {
   --glass-border: #2F3730 !important;
   --glass-highlight: transparent !important;
   --scrim: rgba(10, 12, 10, 0.72) !important;
-  --onyx-frame: #16352A !important;
+  --onyx-frame: #0C1B15 !important;
   --onyx-well: #171A17 !important;
   --onyx-raised: #232824 !important;
   --onyx-selected: #2B382D !important;
@@ -1379,9 +1380,9 @@ html[data-ag-skin="forest-night"][data-ag-skin] body[data-agy-theme].dark {
   --success: #73CD94 !important;
   --color-success: #73CD94 !important;
   --color-gold: #E5A93C !important;
-  --ag-composer-tray-bg: #0B2A17;
+  --ag-composer-tray-bg: #11201A;
   --ag-composer-tray-divider: #1F4A33;
-  --ag-composer-card-bg: #0E2F1C;
+  --ag-composer-card-bg: #14231C;
   --ag-composer-card-border: transparent;
   --ag-composer-card-shadow: none;
   --ag-composer-card-focus-border: transparent;
@@ -2227,7 +2228,7 @@ html[data-ag-os] :is(button, select, nav, header, aside, [role="dialog"], [role=
   html[data-ag-skin="forest-night"] body.dark,
   html[data-ag-skin="forest-night"] body.theme-dark
 ) #root [data-testid="new-conversation-button"].agy-button-custom {
-  background-color: #26503F !important;
+  background-color: #18362E !important;
   border-color: #35604C !important;
 }
 
@@ -2242,7 +2243,7 @@ html[data-ag-os] :is(button, select, nav, header, aside, [role="dialog"], [role=
   background-color: transparent !important;
 }
 
-/* 该按钮组左侧的渐隐遮罩固化渐变到 --shell-canvas（#16352A），比头部（#1D4033）暗一档，
+/* 该按钮组左侧的渐隐遮罩固化渐变到 --shell-canvas（#0C1B15），比头部（#112820）暗一档，
    在按钮左边露出一块 16×28 的暗色方块。改为渐变到头部底色：遮罩仍挡住滚动内容，但不再有色差。 */
 :is(
   html[data-ag-skin="meadow"]:not([data-ag-skin-mode="dark"]) body:not(.dark):not(.theme-dark),
@@ -2250,7 +2251,7 @@ html[data-ag-os] :is(button, select, nav, header, aside, [role="dialog"], [role=
   html[data-ag-skin="forest-night"] body.dark,
   html[data-ag-skin="forest-night"] body.theme-dark
 ) [data-testid="right-cluster-fade"] {
-  background-image: linear-gradient(to right, rgba(0, 0, 0, 0), var(--ag-titlebar-bg, #1D4033)) !important;
+  background-image: linear-gradient(to right, rgba(0, 0, 0, 0), var(--ag-titlebar-bg, #112820)) !important;
 }
 
 /* 6.10 侧栏内所有 .agy-button-custom 的 hover 统一成 --sidebar-muted（#DFE6DF），与会话行 hover
@@ -2405,7 +2406,7 @@ html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"] body .agy-dialog .bg
   --ag-s-hairline: #3A6B52;
 }
 
-/* 7.4.2.2 系统设置搜索：placeholder 原取 --placeholder #656E66，在 #21463A 输入底上
+/* 7.4.2.2 系统设置搜索：placeholder 原取 --placeholder #656E66，在 #0E211A 输入底上
    对比度只有约 2:1；结果列表又被通用 listbox 护盾铺成 --card #202420，与绿色设置面板
    断层。搜索提示改用主题弱化文字，结果列表回到侧栏绿面；悬浮沿用同面板选中色，
    避免绿面下 hover 与底色几乎重合。 */
@@ -2534,7 +2535,7 @@ html[data-ag-skin="meadow"] input[data-testid="settings-search-input"]::placehol
   html[data-ag-skin="forest-night"] body.theme-dark
 ) #root .bg-sidebar :is(a.agy-button-custom, button.agy-button-custom):hover:not([data-testid="new-conversation-button"]) {
   /* 6.10 的 :is(...) 链特异性较高，用 #root 才能压过。 */
-  background-color: #26503F !important;
+  background-color: #18362E !important;
   color: #EAF3EF !important;
 }
 
@@ -2574,7 +2575,7 @@ html[data-ag-skin="meadow"] input[data-testid="settings-search-input"]::placehol
 }
 
 /* 8.1 设置面板分段控件改为主题绿色描边胶囊（对齐参考图里「编程」分段按钮）：
-   容器透明底 + #2E5142 描边，选中项淡绿填充 + #4E9A6B 描边 + 主题绿文字。
+   容器透明底 + #1E3A31 描边，选中项淡绿填充 + #4E9A6B 描边 + 主题绿文字。
    原来 #171A17 黑底胶囊与绿色弹窗背景割裂，选中态的双层黑影也偏重。
    原生设置页的 toggle-group（对话执行步骤 / 对比度 / 主题模式 / 皮肤行）与
    皮肤面板自绘的 .ag-s-seg 共用这套规则。 */
@@ -2586,7 +2587,7 @@ html[data-ag-skin="meadow"] input[data-testid="settings-search-input"]::placehol
   height: 32px;
   gap: 2px;
   /* 皮肤全局的 border-color: var(--border) !important 会压掉简写里的描边色。 */
-  border: 1px solid #2E5142 !important;
+  border: 1px solid #1E3A31 !important;
   border-radius: 9999px;
   background-color: transparent !important;
   box-shadow: none !important;
@@ -2704,7 +2705,7 @@ html[data-ag-skin="forest-night"]:has([data-testid="overview-panel-row-plugins"]
   html[data-ag-skin="forest-night"] body.dark,
   html[data-ag-skin="forest-night"] body.theme-dark
 ) #root [data-testid="new-conversation-button"].agy-button-custom:hover {
-  background-color: color-mix(in srgb, #62C9A8 14%, #26503F) !important;
+  background-color: color-mix(in srgb, #62C9A8 14%, #18362E) !important;
   border-color: rgba(98, 201, 168, 0.38) !important;
   color: #62C9A8 !important;
 }
@@ -3051,8 +3052,8 @@ html[data-ag-skin="forest-night"]:has([data-testid="overview-panel-row-plugins"]
   html[data-ag-skin="forest-night"] body.dark,
   html[data-ag-skin="forest-night"] body.theme-dark
 ) [data-testid="load-more-status-pill"] > button {
-  background-color: #1D4033 !important;
-  border-color: #2E5142 !important;
+  background-color: #112820 !important;
+  border-color: #1E3A31 !important;
   color: #EAF3EF !important;
 }
 
@@ -3061,7 +3062,7 @@ html[data-ag-skin="forest-night"]:has([data-testid="overview-panel-row-plugins"]
   html[data-ag-skin="forest-night"] body.dark,
   html[data-ag-skin="forest-night"] body.theme-dark
 ) [data-testid="load-more-status-pill"] > button:hover {
-  background-color: #26503F !important;
+  background-color: #18362E !important;
 }
 
 :is(
@@ -3192,7 +3193,7 @@ html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"]:not(#ag-skin-shield)
 html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"]:not(#ag-skin-shield) body,
 html[data-ag-skin="forest-night"]:not(#ag-skin-shield) body.dark,
 html[data-ag-skin="forest-night"]:not(#ag-skin-shield) body.theme-dark {
-  --sw-bg: #082614 !important;
+  --sw-bg: #0F1A14 !important;
   --sw-card: #202420 !important;
   --sw-card-border: #2F3730 !important;
   --sw-border: #2F3730 !important;
@@ -3304,7 +3305,7 @@ html[data-ag-skin] .file-viewer-root .code-line .line-number {
 }
 
 /* 13. 幽林深色 · 头部/侧栏三级层次 + 气泡与输入框适配
-   工作区 #082614、侧栏 #16352A、头部 #1D4033：内容最深、侧栏居中、头部最亮（参考 Orca）。
+   工作区 #082614、侧栏 #0C1B15、头部 #112820：内容最深、侧栏居中、头部最亮（参考 Orca）。
    头部横跨菜单栏、侧栏工具行、会话标题行与右侧文件标签栏，避免 x=342 处出现竖向色阶断层。 */
 :is(
   html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"] body,
@@ -3316,7 +3317,7 @@ html[data-ag-skin] .file-viewer-root .code-line .line-number {
   [class*="@container/titlebar"],
   [data-testid="aux-pane-split"] .agy-layout-vars.shrink-0.border-b
 ) {
-  background-color: var(--ag-titlebar-bg, #1D4033) !important;
+  background-color: var(--ag-titlebar-bg, #112820) !important;
 }
 
 /* 侧栏标签关闭按钮的 hover 原为 --border（近黑）。与系统设置关闭按钮保持一致：
@@ -3425,15 +3426,15 @@ html[data-ag-skin][data-ag-os] [data-ag-tool-block="output"] [data-markdown-root
   html[data-ag-skin="forest-night"] body.dark,
   html[data-ag-skin="forest-night"] body.theme-dark
 ) #ag-live-metrics-tooltip {
-  background-color: #1D4033 !important;
-  border-color: #2E5142 !important;
+  background-color: #112820 !important;
+  border-color: #1E3A31 !important;
   box-shadow: 0 18px 44px -10px rgba(0, 0, 0, 0.72), 0 4px 12px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.035) !important;
   color: #EAF3EF !important;
-  --ag-tt-bg: #1D4033 !important;
-  --ag-tt-border: #2E5142 !important;
+  --ag-tt-bg: #112820 !important;
+  --ag-tt-border: #1E3A31 !important;
   --ag-tt-shadow: 0 18px 44px -10px rgba(0, 0, 0, 0.72), 0 4px 12px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.035) !important;
-  --ag-tt-surface: #21463A !important;
-  --ag-tt-hairline: #2E5142 !important;
+  --ag-tt-surface: #0E211A !important;
+  --ag-tt-hairline: #1E3A31 !important;
   --ag-tt-ink: #EAF3EF !important;
   --ag-tt-ink-2: #B0C3BA !important;
   --ag-tt-ink-3: #A9BFB5 !important;
@@ -3482,8 +3483,8 @@ html[data-ag-skin="meadow"]:not([data-ag-skin-mode="dark"]) body:not(.dark):not(
   --ag-q-mut: #A9BFB5 !important;
   --ag-q-fg: #EAF3EF !important;
   --ag-q-fg-2: #C9DDD4 !important;
-  --ag-q-line: #2E5142 !important;
-  --ag-q-badge-bg: #26503F !important;
+  --ag-q-line: #1E3A31 !important;
+  --ag-q-badge-bg: #18362E !important;
   --ag-q-badge-fg: #62C9A8 !important;
   --ag-q-wl-bg: rgba(98, 201, 168, 0.12) !important;
   --ag-q-track: rgba(226, 238, 227, 0.12) !important;
@@ -3656,9 +3657,9 @@ html[data-ag-skin] .xterm :is(
   html[data-ag-skin="forest-night"] body.dark,
   html[data-ag-skin="forest-night"] body.theme-dark
 ) #ag-turn-metrics-tooltip {
-  --ag-tmt-bg: var(--sidebar, #1D4033) !important;
-  --ag-tmt-border: var(--sidebar-border, #2E5142) !important;
-  --ag-tmt-hairline: var(--sidebar-border, #2E5142) !important;
+  --ag-tmt-bg: var(--sidebar, #112820) !important;
+  --ag-tmt-border: var(--sidebar-border, #1E3A31) !important;
+  --ag-tmt-hairline: var(--sidebar-border, #1E3A31) !important;
   --ag-tmt-chip-bg: rgba(98, 201, 168, 0.12) !important;
   --ag-tmt-shadow: 0 18px 44px -10px rgba(0, 0, 0, 0.72), 0 4px 12px rgba(0, 0, 0, 0.38) !important;
 }
@@ -3680,8 +3681,8 @@ html[data-ag-skin="meadow"]:not([data-ag-skin-mode="dark"]) body:not(.dark):not(
   html[data-ag-skin="forest-night"] body.dark,
   html[data-ag-skin="forest-night"] body.theme-dark
 ) .surface-opaque:is(.bg-sidebar, .bg-background, .bg-muted) {
-  background-color: var(--sidebar-secondary, #26503F) !important;
-  border-color: var(--sidebar-border, #2E5142) !important;
+  background-color: var(--sidebar-secondary, #18362E) !important;
+  border-color: var(--sidebar-border, #1E3A31) !important;
 }
 
 html[data-ag-skin="meadow"]:not([data-ag-skin-mode="dark"]) body:not(.dark):not(.theme-dark) .surface-opaque:is(.bg-sidebar, .bg-background, .bg-muted) {
@@ -3689,7 +3690,7 @@ html[data-ag-skin="meadow"]:not([data-ag-skin-mode="dark"]) body:not(.dark):not(
   border-color: var(--sidebar-border, #D4DCD4) !important;
 }
 
-/* 21. 暗色标题栏菜单文字：core 用 text-muted-foreground（#9CA79E），压在 #1D4033 上偏灰。
+/* 21. 暗色标题栏菜单文字：core 用 text-muted-foreground（#9CA79E），压在 #112820 上偏灰。
    常态提到 --secondary-foreground，hover/focus 保持比常态更亮的反馈；亮色不动。 */
 :is(
   html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"] body,
