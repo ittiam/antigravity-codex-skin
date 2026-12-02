@@ -1123,6 +1123,10 @@ html[data-ag-skin="meadow"]:not([data-ag-skin-mode="dark"]) body:not(.dark):not(
   --ag-seal-chat-focus-border: #386B4B;
   --ag-seal-chat-focus-shadow: 0 0 0 3px rgba(128, 199, 118, 0.20);
   --ag-seal-off-border: #D6DFD6;
+  --ag-ask-badge-bg: #92AE9C;
+  --ag-ask-badge-fg: #0B1A10;
+  --ag-ask-badge-sel-bg: #386B4B;
+  --ag-ask-badge-sel-fg: #FDFDFD;
   --ag-composer-top-fg: #333834;
   --ag-composer-top-hover-bg: #EAF4E9;
   --ag-composer-top-hover-fg: #141614;
@@ -1388,6 +1392,10 @@ html[data-ag-skin="forest-night"][data-ag-skin] body[data-agy-theme].dark {
   --ag-seal-chat-focus-border: #5CB870;
   --ag-seal-chat-focus-shadow: 0 0 0 3px rgba(92, 184, 112, 0.18);
   --ag-seal-off-border: #1F4A33;
+  --ag-ask-badge-bg: #2E6B4B;
+  --ag-ask-badge-fg: #EAF3EF;
+  --ag-ask-badge-sel-bg: #62C9A8;
+  --ag-ask-badge-sel-fg: #05130B;
   --ag-composer-top-fg: #C5CEC6;
   --ag-composer-top-hover-bg: rgba(128, 199, 118, 0.10);
   --ag-composer-top-hover-fg: #F5FAF5;
@@ -3241,6 +3249,39 @@ html[data-ag-skin="forest-night"]:not(#ag-skin-shield) body.theme-dark {
 ) [data-testid="tab-file-tree-sidebar"] .bg-secondary.text-foreground {
   background-color: var(--sidebar-secondary) !important;
   color: var(--ag-sidebar-selected-fg) !important;
+}
+
+/* 11.3 用户选择弹窗：core 用中性色 bg-card（#202420），与绿色画布脱节。
+   改用输入卡片的主题绿面与绿色描边，保持浮层层级。 */
+[data-testid="interaction-takeover-card"]:has([data-testid="ask-question-header-text"]) {
+  background-color: var(--ag-seal-chat-border, var(--border)) !important;
+}
+
+[data-testid="interaction-takeover-card"]:has([data-testid="ask-question-header-text"]) .agy-takeover-card {
+  background-color: var(--ag-composer-card-bg, var(--card)) !important;
+}
+
+/* 选项序号原为 --border 中性灰底。改为主题绿底 + 黑色数字，与弹窗绿面统一。
+   选择器带上弹窗作用域与 html/body，压过 11 节的 .bg-border !important。 */
+html[data-ag-skin] body [data-testid="interaction-takeover-card"]:has([data-testid="ask-question-header-text"]) [data-testid="ask-question-shortcut-badge"],
+html[data-ag-skin] body [data-testid="interaction-takeover-card"]:has([data-testid="ask-question-header-text"]) [data-testid="ask-question-writein-shortcut-badge"] {
+  background-color: var(--ag-ask-badge-bg, var(--primary)) !important;
+}
+
+[data-testid="ask-question-shortcut-badge"] span,
+[data-testid="ask-question-writein-shortcut-badge"] span {
+  color: var(--ag-ask-badge-fg, #05130B) !important;
+}
+
+/* 选中项：徽标换成高亮主题色，数字随底色切换深浅，亮色主题下不再与行背景糊在一起。 */
+html[data-ag-skin] body [data-testid="interaction-takeover-card"] label:has(> input:checked) [data-testid="ask-question-shortcut-badge"],
+html[data-ag-skin] body [data-testid="interaction-takeover-card"] label:has(> input:checked) [data-testid="ask-question-writein-shortcut-badge"] {
+  background-color: var(--ag-ask-badge-sel-bg, var(--primary)) !important;
+}
+
+html[data-ag-skin] body [data-testid="interaction-takeover-card"] label:has(> input:checked) [data-testid="ask-question-shortcut-badge"] span,
+html[data-ag-skin] body [data-testid="interaction-takeover-card"] label:has(> input:checked) [data-testid="ask-question-writein-shortcut-badge"] span {
+  color: var(--ag-ask-badge-sel-fg, var(--primary-foreground)) !important;
 }
 
 /* 12. 文件查看器代码区字体：core 在 .code-line 上以 !important 注入 SF Mono 调色板
