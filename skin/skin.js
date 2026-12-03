@@ -380,9 +380,16 @@
       const currentValue = current[kind];
       for (const btn of row.querySelectorAll('[data-skin-kind]')) {
         const pressed = btn.getAttribute('data-skin-val') === currentValue;
-        btn.setAttribute('aria-pressed', pressed ? 'true' : 'false');
-        if (pressed) btn.setAttribute('data-pressed', '');
-        else btn.removeAttribute('data-pressed');
+        const nextPressed = String(pressed);
+        // 外观面板会随宿主 DOM 更新反复同步，跳过同值属性写入以免放大样式重算。
+        if (btn.getAttribute('aria-pressed') !== nextPressed) {
+          btn.setAttribute('aria-pressed', nextPressed);
+        }
+        if (pressed) {
+          if (!btn.hasAttribute('data-pressed')) btn.setAttribute('data-pressed', '');
+        } else if (btn.hasAttribute('data-pressed')) {
+          btn.removeAttribute('data-pressed');
+        }
       }
     }
   }

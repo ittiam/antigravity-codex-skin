@@ -196,5 +196,5 @@ Antigravity 当前没有 DevToolsActivePort。请用带调试参数的入口重�
 Write-Host ''
 Write-Host '安装完成。'
 Write-Host "皮肤：幽林深色（暗色）/ 草墨石砚（亮色）"
-Write-Host "热更新：直接编辑 $current\skin\skin.css 或 skin.js，daemon 会自动重注入。"
+Write-Host "热更新：直接编辑 $current\skin\skin.css、settings.css、plugin.css 或 skin.js，daemon 会自动重注入。"
 Write-Host '卸载：pwsh -File uninstall.ps1'

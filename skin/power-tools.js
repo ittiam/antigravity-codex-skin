@@ -832,13 +832,21 @@
   }
 
   function syncSettingsRows() {
+    // 设置面板的 DOM 变动会频繁触发 enhance；同值 setAttribute 仍会让浏览器
+    // 失效整棵样式树，弹窗打开时必须跳过没有变化的写入。
     for (const key of ['branch', 'edit']) {
       const toggle = document.querySelector(`[data-ag-pt-setting-switch="${key}"]`);
-      toggle?.setAttribute?.('aria-checked', String(Boolean(prefs[key])));
+      const next = String(Boolean(prefs[key]));
+      if (toggle && toggle.getAttribute('aria-checked') !== next) {
+        toggle.setAttribute('aria-checked', next);
+      }
     }
     for (const [key, spec] of externalSettings) {
       const toggle = document.querySelector(`[data-ag-pt-setting-switch="${key}"]`);
-      toggle?.setAttribute?.('aria-checked', String(Boolean(spec.checked?.())));
+      const next = String(Boolean(spec.checked?.()));
+      if (toggle && toggle.getAttribute('aria-checked') !== next) {
+        toggle.setAttribute('aria-checked', next);
+      }
     }
   }
 
@@ -1044,6 +1052,7 @@
       readPrefs,
       savePrefs,
       setPrefs,
+      syncSettingsRows,
       copy,
       maxResponseStepIndex,
       hasOpenPopup,

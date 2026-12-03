@@ -6,7 +6,7 @@
  * 1. 从 Antigravity 的 DevToolsActivePort 发现 CDP 端口；
  * 2. 通过 /json/list 找到主窗口与 plugin:// iframe；
  * 3. 用 Page.addScriptToEvaluateOnNewDocument 保证新文档自动注入；
- * 4. 监视 skin/skin.css 与 skin/skin.js，文件变化后热更新。
+ * 4. 监视 skin.css、settings.css、plugin.css 与运行时脚本，文件变化后热更新。
  *
  * 用法：
  *   node forest-skin.mjs            常驻
@@ -23,6 +23,8 @@ import { startFileBridge } from './file-bridge.mjs';
 const __filename = fileURLToPath(import.meta.url);
 const ROOT = path.resolve(path.dirname(__filename), '..');
 const CSS_PATH = path.join(ROOT, 'skin', 'skin.css');
+const SETTINGS_CSS_PATH = path.join(ROOT, 'skin', 'settings.css');
+const PLUGIN_CSS_PATH = path.join(ROOT, 'skin', 'plugin.css');
 const JS_PATH = path.join(ROOT, 'skin', 'skin.js');
 const SIDEBAR_CSS_PATH = path.join(ROOT, 'skin', 'sidebar-enhance.css');
 const SIDEBAR_JS_PATH = path.join(ROOT, 'skin', 'sidebar-enhance.js');
@@ -299,7 +301,7 @@ class CdpSession {
     const payload =
       this.kind === 'amark'
         ? this.daemon.buildAmarkPayload()
-        : this.daemon.buildPayload(mode, this.kind === 'page');
+        : this.daemon.buildPayload(mode, this.kind === 'page', this.kind);
     if (payload.hash === this.injectedHash) return;
 
     if (this.scriptId) {
@@ -352,6 +354,8 @@ class Daemon {
 
   async loadSkin() {
     const css = fs.readFileSync(CSS_PATH, 'utf8');
+    const settingsCss = fs.readFileSync(SETTINGS_CSS_PATH, 'utf8');
+    const pluginCss = fs.readFileSync(PLUGIN_CSS_PATH, 'utf8');
     const js = fs.readFileSync(JS_PATH, 'utf8');
     const sidebarCss = fs.readFileSync(SIDEBAR_CSS_PATH, 'utf8');
     const sidebarJs = fs.readFileSync(SIDEBAR_JS_PATH, 'utf8');
@@ -364,6 +368,8 @@ class Daemon {
     const hash = crypto
       .createHash('sha256')
       .update(css)
+      .update('\0')
+      .update(settingsCss)
       .update('\0')
       .update(js)
       .update('\0')
@@ -380,6 +386,13 @@ class Daemon {
       .update(inputJs)
       .digest('hex')
       .slice(0, 16);
+    const pluginHash = crypto
+      .createHash('sha256')
+      .update(pluginCss)
+      .update('\0')
+      .update(js)
+      .digest('hex')
+      .slice(0, 16);
     const amarkHash = crypto
       .createHash('sha256')
       .update(amarkCss)
@@ -389,6 +402,8 @@ class Daemon {
       .slice(0, 16);
     this.base = {
       css,
+      settingsCss,
+      pluginCss,
       js,
       sidebarCss,
       sidebarJs,
@@ -397,28 +412,40 @@ class Daemon {
       inputJs,
       nativeBridgeJs,
       hash,
+      pluginHash,
       amarkCss,
       amarkJs,
       amarkHash
     };
     log(
-      `skin loaded ${hash} css=${css.length} js=${js.length} sidebarCss=${sidebarCss.length} sidebarJs=${sidebarJs.length} powerCss=${powerCss.length} nativeBridgeJs=${nativeBridgeJs.length} powerJs=${powerJs.length} inputJs=${inputJs.length} amark=${amarkHash} amarkCss=${amarkCss.length} amarkJs=${amarkJs.length}`
+      `skin loaded ${hash} css=${css.length} settingsCss=${settingsCss.length} pluginCss=${pluginCss.length} js=${js.length} sidebarCss=${sidebarCss.length} sidebarJs=${sidebarJs.length} powerCss=${powerCss.length} nativeBridgeJs=${nativeBridgeJs.length} powerJs=${powerJs.length} inputJs=${inputJs.length} amark=${amarkHash} amarkCss=${amarkCss.length} amarkJs=${amarkJs.length}`
     );
   }
 
-  buildPayload(mode, withSidebar = false) {
+  buildPayload(mode, withSidebar = false, scope = 'page') {
+    const isPlugin = scope === 'plugin';
     const bridge = withSidebar && this.fileBridge
       ? { port: this.fileBridge.port, token: this.fileBridge.token }
       : null;
     const hash =
-      this.base.hash +
+      (isPlugin ? this.base.pluginHash : this.base.hash) +
+      '|' +
+      scope +
       '|' +
       (mode || 'auto') +
       (withSidebar ? '|sidebar' : '') +
       (bridge ? `|bridge:${bridge.port}:${bridge.token.slice(0, 8)}` : '');
-    const css = withSidebar
-      ? this.base.css + '\n' + this.base.sidebarCss + '\n' + this.base.powerCss
-      : this.base.css;
+    const css = isPlugin
+      ? this.base.pluginCss
+      : withSidebar
+        ? this.base.css +
+          '\n' +
+          this.base.settingsCss +
+          '\n' +
+          this.base.sidebarCss +
+          '\n' +
+          this.base.powerCss
+        : this.base.css;
     const js = withSidebar
       ? this.base.js +
         '\n' +
@@ -608,20 +635,32 @@ ${this.base.amarkJs}
     }
   }
 
+  fileKey() {
+    return [
+      CSS_PATH,
+      SETTINGS_CSS_PATH,
+      PLUGIN_CSS_PATH,
+      JS_PATH,
+      AMARK_CSS_PATH,
+      AMARK_JS_PATH,
+      SIDEBAR_CSS_PATH,
+      SIDEBAR_JS_PATH,
+      POWER_CSS_PATH,
+      NATIVE_BRIDGE_PATH,
+      POWER_JS_PATH,
+      INPUT_JS_PATH
+    ]
+      .map((file) => {
+        const stat = fs.statSync(file);
+        return `${stat.mtimeMs}:${stat.size}`;
+      })
+      .join(':');
+  }
+
   async checkFiles() {
     if (this.stopping) return;
     try {
-      const a = fs.statSync(CSS_PATH);
-      const b = fs.statSync(JS_PATH);
-      const c = fs.statSync(AMARK_CSS_PATH);
-      const d = fs.statSync(AMARK_JS_PATH);
-      const e = fs.statSync(SIDEBAR_CSS_PATH);
-      const f = fs.statSync(SIDEBAR_JS_PATH);
-      const g = fs.statSync(POWER_CSS_PATH);
-      const h = fs.statSync(NATIVE_BRIDGE_PATH);
-      const i = fs.statSync(POWER_JS_PATH);
-      const j = fs.statSync(INPUT_JS_PATH);
-      const key = `${a.mtimeMs}:${a.size}:${b.mtimeMs}:${b.size}:${c.mtimeMs}:${c.size}:${d.mtimeMs}:${d.size}:${e.mtimeMs}:${e.size}:${f.mtimeMs}:${f.size}:${g.mtimeMs}:${g.size}:${h.mtimeMs}:${h.size}:${i.mtimeMs}:${i.size}:${j.mtimeMs}:${j.size}`;
+      const key = this.fileKey();
       if (key === this.lastFileKey) return;
       this.lastFileKey = key;
       await this.loadSkin();
@@ -651,17 +690,7 @@ ${this.base.amarkJs}
     }
     await this.loadSkin();
     try {
-      const a = fs.statSync(CSS_PATH);
-      const b = fs.statSync(JS_PATH);
-      const c = fs.statSync(AMARK_CSS_PATH);
-      const d = fs.statSync(AMARK_JS_PATH);
-      const e = fs.statSync(SIDEBAR_CSS_PATH);
-      const f = fs.statSync(SIDEBAR_JS_PATH);
-      const g = fs.statSync(POWER_CSS_PATH);
-      const h = fs.statSync(NATIVE_BRIDGE_PATH);
-      const i = fs.statSync(POWER_JS_PATH);
-      const j = fs.statSync(INPUT_JS_PATH);
-      this.lastFileKey = `${a.mtimeMs}:${a.size}:${b.mtimeMs}:${b.size}:${c.mtimeMs}:${c.size}:${d.mtimeMs}:${d.size}:${e.mtimeMs}:${e.size}:${f.mtimeMs}:${f.size}:${g.mtimeMs}:${g.size}:${h.mtimeMs}:${h.size}:${i.mtimeMs}:${i.size}:${j.mtimeMs}:${j.size}`;
+      this.lastFileKey = this.fileKey();
     } catch (e) {}
     await this.discover();
     if (ONCE) return;

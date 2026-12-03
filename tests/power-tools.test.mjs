@@ -9,6 +9,8 @@ const BRIDGE_SRC = readFileSync(join(HERE, '..', 'skin', 'native-bridge.js'), 'u
 const POWER_SRC = readFileSync(join(HERE, '..', 'skin', 'power-tools.js'), 'utf8');
 const CSS_SRC = readFileSync(join(HERE, '..', 'skin', 'power-tools.css'), 'utf8');
 const SKIN_SRC = readFileSync(join(HERE, '..', 'skin', 'skin.css'), 'utf8');
+const SETTINGS_SRC = readFileSync(join(HERE, '..', 'skin', 'settings.css'), 'utf8');
+const PLUGIN_SRC = readFileSync(join(HERE, '..', 'skin', 'plugin.css'), 'utf8');
 const DAEMON_SRC = readFileSync(join(HERE, '..', 'daemon', 'forest-skin.mjs'), 'utf8');
 
 function loadBridge() {
@@ -214,6 +216,63 @@ test('settings switches reuse the sidebar switch component', () => {
   assert.match(POWER_SRC, /toggle\.setAttribute\('data-ag-sb-switch', `pt-\$\{key\}`\)/);
   assert.match(POWER_SRC, /<span class="ag-sb-switch-thumb"><\/span>/);
   assert.doesNotMatch(CSS_SRC, /\.ag-pt-switch-thumb/);
+});
+
+test('settings sync skips unchanged aria-checked writes', () => {
+  const env = loadPowerTools();
+  try {
+    const writes = [];
+    const toggles = {
+      '[data-ag-pt-setting-switch="branch"]': {
+        getAttribute() {
+          return 'true';
+        },
+        setAttribute(name, value) {
+          writes.push([name, value]);
+        }
+      },
+      '[data-ag-pt-setting-switch="edit"]': {
+        getAttribute() {
+          return 'true';
+        },
+        setAttribute(name, value) {
+          writes.push([name, value]);
+        }
+      }
+    };
+    globalThis.document.querySelector = (selector) => toggles[selector] || null;
+
+    env.api.syncSettingsRows();
+
+    assert.deepEqual(writes, []);
+  } finally {
+    env.restore();
+  }
+});
+
+test('settings backdrop avoids fullscreen backdrop blur', () => {
+  assert.doesNotMatch(
+    SETTINGS_SRC,
+    /html\[data-ag-skin\] \.settings-modal-backdrop\s*\{[^}]*backdrop-filter/s
+  );
+  assert.match(
+    SETTINGS_SRC,
+    /html\[data-ag-skin\] \.settings-modal-backdrop\s*\{[^}]*background-color:/s
+  );
+});
+
+test('daemon separates settings and plugin iframe styles', () => {
+  assert.match(DAEMON_SRC, /SETTINGS_CSS_PATH/);
+  assert.match(DAEMON_SRC, /PLUGIN_CSS_PATH/);
+  assert.match(DAEMON_SRC, /this\.base\.settingsCss/);
+  assert.match(DAEMON_SRC, /this\.base\.pluginCss/);
+  assert.match(SETTINGS_SRC, /\.settings-modal-backdrop/);
+  assert.match(SETTINGS_SRC, /#ag-settings-pane/);
+  assert.doesNotMatch(SKIN_SRC, /\.settings-modal-backdrop/);
+  assert.doesNotMatch(SKIN_SRC, /#ag-settings-pane/);
+  assert.match(PLUGIN_SRC, /--sw-bg: #F4F7F2/);
+  assert.doesNotMatch(PLUGIN_SRC, /\.agy-dialog|#ag-settings-pane/);
+  assert.ok(PLUGIN_SRC.length * 10 < SKIN_SRC.length);
 });
 
 test('composer error card and turn metrics tooltip follow theme surfaces', () => {

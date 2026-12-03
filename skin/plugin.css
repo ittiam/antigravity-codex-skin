@@ -1,0 +1,93 @@
+/*
+ * 蜂群等 plugin:// iframe 专用样式。
+ *
+ * 插件页节点少、只跟随主窗口明暗，不需要主窗口的布局、菜单与弹窗规则。
+ * 这里仅保留插件实际使用的字体轴、主题变量与 --sw-* 调色板。
+ */
+
+/* Swarm 蜂群协作子帧同步启用 Google Sans Flex 可变字宽与字重阶梯 */
+html[data-ag-page-type="plugin"] body {
+  --font-weight-light: 250;
+  --font-weight-normal: 350;
+  --font-weight-medium: 450;
+  --font-weight-semibold: 550;
+  --font-weight-bold: 650;
+  font-weight: 350;
+  font-variation-settings: "ROND" 0, "slnt" 0, "wdth" 92;
+  font-variant-ligatures: no-contextual;
+}
+
+html[data-ag-os="win32"][data-ag-page-type="plugin"] body {
+  --font-weight-normal: 400;
+  font-weight: 400;
+}
+
+html[data-ag-page-type="plugin"] :where(h1, h2, h3, h4, h5, h6, b, strong, .swarm-title, .o2 .o2-h, .o2-goal > b, .o2-lb b, .o2-cb b, .o2-tht b) {
+  font-weight: 600;
+  font-variation-settings: "ROND" 10, "slnt" 0, "wdth" 96, "wght" 600;
+}
+
+html[data-ag-page-type="plugin"] body {
+  background-color: var(--background) !important;
+  color: var(--foreground) !important;
+}
+
+html[data-ag-skin="meadow"]:not([data-ag-skin-mode="dark"]):not(#ag-skin-shield),
+html[data-ag-skin="meadow"]:not([data-ag-skin-mode="dark"]):not(#ag-skin-shield) body {
+  --background: #F4F7F2 !important;
+  --foreground: #141614 !important;
+  --card: #FCFEFB !important;
+  --card-border: #D8E0D8 !important;
+  --border: #D6DDD6 !important;
+  --primary: #386B4B !important;
+  --primary-foreground: #FDFDFD !important;
+  --secondary: rgba(24, 36, 26, 0.065) !important;
+  --secondary-foreground: #2C322D !important;
+  --muted: rgba(24, 36, 26, 0.045) !important;
+  --muted-foreground: #5C635D !important;
+  --sidebar: #EBF0EA !important;
+  --sidebar-secondary: #D5E2D5 !important;
+  --sidebar-muted: #DFE6DF !important;
+  --sidebar-border: #D4DCD4 !important;
+  --sw-bg: #F4F7F2 !important;
+  --sw-card: #EBF0EA !important;
+  --sw-card-border: #D4DCD4 !important;
+  --sw-border: #D4DCD4 !important;
+  --sw-fg: #141614 !important;
+  --sw-fg-2: #2C322D !important;
+  --sw-fg-muted: #5C635D !important;
+  --sw-fg-faint: #858C86 !important;
+  --sw-primary: #386B4B !important;
+  --sw-secondary: #DFE6DF !important;
+}
+
+html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"]:not(#ag-skin-shield),
+html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"]:not(#ag-skin-shield) body,
+html[data-ag-skin="forest-night"]:not(#ag-skin-shield) body.dark,
+html[data-ag-skin="forest-night"]:not(#ag-skin-shield) body.theme-dark {
+  --background: #0F1A14 !important;
+  --foreground: #EAEFEA !important;
+  --card: #202420 !important;
+  --card-border: #2F3730 !important;
+  --border: #2D342E !important;
+  --primary: #469155 !important;
+  --primary-foreground: #F7FBF7 !important;
+  --secondary: rgba(226, 238, 227, 0.07) !important;
+  --secondary-foreground: #C5CEC6 !important;
+  --muted: rgba(226, 238, 227, 0.048) !important;
+  --muted-foreground: #9CA79E !important;
+  --sidebar: #112820 !important;
+  --sidebar-secondary: #18362E !important;
+  --sidebar-muted: #0E211A !important;
+  --sidebar-border: #1E3A31 !important;
+  --sw-bg: #0F1A14 !important;
+  --sw-card: #202420 !important;
+  --sw-card-border: #2F3730 !important;
+  --sw-border: #2F3730 !important;
+  --sw-fg: #EAEFEA !important;
+  --sw-fg-2: #C5CEC6 !important;
+  --sw-fg-muted: #8D968E !important;
+  --sw-fg-faint: #656E66 !important;
+  --sw-primary: #469155 !important;
+  --sw-secondary: rgba(226, 238, 227, 0.07) !important;
+}

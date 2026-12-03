@@ -1,0 +1,282 @@
+/*
+ * 系统设置弹窗与通用 dialog 样式。
+ *
+ * 只在主窗口注入；plugin:// iframe 不加载。规则顺序与拆分前 skin.css 一致，
+ * daemon 将其拼接在 skin.css 之后，保持原有级联覆盖关系。
+ */
+
+[role="dialog"] {
+  font-family: var(--font-sans) !important;
+}
+
+
+[role="dialog"] :is(h2, h3) {
+  font-weight: var(--ag-ui-w-dlg, 500) !important;
+  color: var(--ag-dialog-title-fg, #1F1E1D) !important;
+}
+
+
+[role="dialog"] :is(.agy-card, [class*="agy-card"], [class*="divide-border"]) span.text-sm {
+  font-weight: var(--ag-ui-w-mid, 450) !important;
+  color: var(--ag-dialog-item-fg, #1F1E1D) !important;
+  text-shadow: var(--ag-ink-shadow-xs) !important;
+}
+
+
+/* 7.3 设置面板配色对齐主界面：45-settings-ui.css 的「Codex Light palette」块把
+   --ag-s-border 钉成 rgba(0,0,0,.08)、--ag-s-primary 钉成 #2B7FFF、--ag-s-surface 钉成 #F6F7F9，
+   在石纹主区里割裂明显。这里用主题变量重挂一遍（特异性 1,3,2 > 该块 1,3,1）。 */
+:is(html[data-ag-skin="meadow"]:not([data-ag-skin-mode="dark"]) body:not(.dark):not(.theme-dark), html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"] body, html[data-ag-skin="forest-night"] body.dark, html[data-ag-skin="forest-night"] body.theme-dark) :is(#ag-settings-nav-wrap, #ag-settings-pane, #ag-settings-model-menu, #ag-settings-effort-menu, #ag-settings-font-menu) {
+  --ag-s-bg: var(--background);
+  --ag-s-sidebar: var(--sidebar);
+  --ag-s-selected: var(--sidebar-secondary);
+  --ag-s-hover: color-mix(in srgb, var(--primary) 8%, transparent);
+  --ag-s-card: var(--sidebar);
+  --ag-s-surface: var(--sidebar-muted);
+  --ag-s-border: var(--card-border);
+  --ag-s-hairline: var(--border);
+  --ag-s-fg: var(--foreground);
+  --ag-s-fg-2: var(--muted-foreground);
+  --ag-s-fg-3: color-mix(in srgb, var(--muted-foreground) 72%, transparent);
+  --ag-s-primary: var(--primary);
+  --ag-s-focus: var(--primary);
+  --ag-s-seg-bg: var(--sidebar-muted);
+  --ag-s-seg-active: var(--card);
+  --ag-s-chip-bg: var(--sidebar-muted);
+  --ag-s-badge-bg: var(--sidebar-muted);
+}
+
+/* 原生设置页的分组卡片只有 1px 描边、底色透出面板，Codex 主题页原用 --card 铺了一层
+   中性灰，与相邻的常规设置/外观设置明显两套质感；与原生一致改为透明，只留描边分层。 */
+:is(html[data-ag-skin="meadow"]:not([data-ag-skin-mode="dark"]) body:not(.dark):not(.theme-dark), html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"] body, html[data-ag-skin="forest-night"] body.dark, html[data-ag-skin="forest-night"] body.theme-dark) #root #ag-settings-pane .ag-s-card {
+  background-color: transparent !important;
+}
+
+/* 7.4 设置弹窗底板：Antigravity 用 Tailwind --color-background（原生恒为 #FFFFFF），
+   与主区石纹背景脱节成一整块白。改为跟随主题 --background。 */
+:is(html[data-ag-skin="meadow"]:not([data-ag-skin-mode="dark"]) body:not(.dark):not(.theme-dark), html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"] body, html[data-ag-skin="forest-night"] body.dark, html[data-ag-skin="forest-night"] body.theme-dark) .agy-dialog {
+  /* 弹窗里 .bg-background/.text-foreground 走 Antigravity 的 Tailwind --color-*（恒为 #FFFFFF/#0D0D0D），
+     在弹窗作用域内重挂到主题变量，后代元素自动跟随。 */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-sidebar: var(--sidebar);
+  --color-primary: var(--primary);
+  --color-accent: var(--secondary);
+  /* 左侧菜单项用的是 bg-sidebar-secondary（选中）与 hover:bg-sidebar-muted，这两个 Tailwind 变量
+     默认指向 Codex 的 #EFEFEF / #F4F4F4，不挂上就与主界面侧栏两套色。 */
+  --color-sidebar-secondary: var(--sidebar-secondary);
+  --color-sidebar-muted: var(--sidebar-muted);
+}
+
+/* 7.4.1 左侧菜单选中项文字：主界面选中行用主题强调色（meadow #2D593D / forest #62C9A8），
+   设置菜单原来保持近黑，两处层级语言不一致。 */
+html[data-ag-skin="meadow"]:not([data-ag-skin-mode="dark"]) body:not(.dark) .agy-dialog .bg-sidebar-secondary {
+  color: #2D593D !important;
+}
+html[data-ag-skin="forest-night"] body.dark .agy-dialog .bg-sidebar-secondary,
+html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"] body .agy-dialog .bg-sidebar-secondary {
+  color: #62C9A8 !important;
+}
+
+/* 7.4.2 弹窗内少量控件（快捷键胶囊等）的 border 没走 --color-border，仍解析成 Codex 的
+   rgba(10,10,12,.06)，比主题 --border #D6DDD6 淡一档；统一回来。 */
+:is(html[data-ag-skin="meadow"]:not([data-ag-skin-mode="dark"]) body:not(.dark):not(.theme-dark), html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"] body, html[data-ag-skin="forest-night"] body.dark, html[data-ag-skin="forest-night"] body.theme-dark) .agy-dialog .border-border {
+  border-color: var(--border) !important;
+}
+
+/* 7.4.2.1 深色设置弹窗内容区：卡片描边与行分割线取 --border #2D342E，压在 #082614 上
+   只有一阶差，几乎看不出分组；提到主题绿 #3A6B52，与侧栏描边同一套层级语言。
+   行分割线由 divide-y 写在子元素上，需要单独覆盖子元素。带 #root 是为了压过 7.4.2 的
+   :is() 多分支组合特异性。 */
+:is(
+  html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #root .agy-dialog :is(.agy-card, .divide-y) {
+  border-color: #3A6B52 !important;
+}
+
+:is(
+  html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #root .agy-dialog .divide-y > :not(:last-child) {
+  border-color: #3A6B52 !important;
+}
+
+/* Codex 主题页走 .ag-s-card / --ag-s-hairline 变量，同样在深色提到 #3A6B52。 */
+:is(
+  html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #root :is(#ag-settings-pane, #ag-settings-model-menu, #ag-settings-effort-menu, #ag-settings-font-menu) {
+  --ag-s-border: #3A6B52;
+  --ag-s-hairline: #3A6B52;
+}
+
+/* 7.4.2.2 系统设置搜索：placeholder 原取 --placeholder #656E66，在 #0E211A 输入底上
+   对比度只有约 2:1；结果列表又被通用 listbox 护盾铺成 --card #202420，与绿色设置面板
+   断层。搜索提示改用主题弱化文字，结果列表回到侧栏绿面；悬浮沿用同面板选中色，
+   避免绿面下 hover 与底色几乎重合。 */
+html[data-ag-skin] input[data-testid="settings-search-input"]::placeholder {
+  color: var(--ag-sidebar-muted-fg) !important;
+  opacity: 1 !important;
+}
+
+html[data-ag-skin="meadow"] input[data-testid="settings-search-input"]::placeholder {
+  color: var(--muted-foreground) !important;
+}
+
+:is(
+  html[data-ag-skin="meadow"]:not([data-ag-skin-mode="dark"]) body:not(.dark):not(.theme-dark),
+  html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) [data-testid="settings-search-results"] {
+  background-color: var(--sidebar) !important;
+  border-color: var(--sidebar-border) !important;
+}
+
+:is(
+  html[data-ag-skin="meadow"]:not([data-ag-skin-mode="dark"]) body:not(.dark):not(.theme-dark),
+  html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) [data-testid="settings-search-results"] [role="option"]:is(:hover, :focus-visible) {
+  background-color: var(--sidebar-secondary) !important;
+}
+
+
+/* 8.1 设置面板分段控件改为主题绿色描边胶囊（对齐参考图里「编程」分段按钮）：
+   容器透明底 + #1E3A31 描边，选中项淡绿填充 + #4E9A6B 描边 + 主题绿文字。
+   原来 #171A17 黑底胶囊与绿色弹窗背景割裂，选中态的双层黑影也偏重。
+   原生设置页的 toggle-group（对话执行步骤 / 对比度 / 主题模式 / 皮肤行）与
+   皮肤面板自绘的 .ag-s-seg 共用这套规则。 */
+:is(
+  html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #root .agy-dialog :is(.ag-s-seg, [data-slot="toggle-group"]) {
+  height: 32px;
+  gap: 2px;
+  /* 皮肤全局的 border-color: var(--border) !important 会压掉简写里的描边色。 */
+  border: 1px solid #1E3A31 !important;
+  border-radius: 9999px;
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+
+:is(
+  html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #root .agy-dialog :is(.ag-s-seg, [data-slot="toggle-group"]) :is(.ag-s-seg-btn, button) {
+  height: 26px;
+  padding: 0 8px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 9999px;
+  background-color: transparent !important;
+  color: #B0C3BA !important;
+  font-size: 14px !important;
+  line-height: 20px !important;
+  font-weight: 400 !important;
+  box-shadow: none !important;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+:is(
+  html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #root .agy-dialog :is(.ag-s-seg, [data-slot="toggle-group"]) :is(.ag-s-seg-btn, button):is(:hover, :focus-visible):not([aria-pressed="true"]) {
+  background-color: color-mix(in srgb, var(--primary) 12%, transparent) !important;
+  color: #EAF3EF !important;
+}
+
+:is(
+  html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #root .agy-dialog :is(.ag-s-seg, [data-slot="toggle-group"]) :is(.ag-s-seg-btn, button)[aria-pressed="true"] {
+  background-color: color-mix(in srgb, var(--primary) 26%, transparent) !important;
+  color: #62C9A8 !important;
+  font-weight: 500 !important;
+  /* 用内描边代替 border，避免选中时按钮尺寸抖动。 */
+  box-shadow: inset 0 0 0 1px #4E9A6B !important;
+}
+
+/* 8.1.1 系统设置遮罩：全屏 backdrop-filter 会在底层动画存在时持续重合成，
+设置弹窗打开期间会放大 GPU 与样式计算开销；改用纯色遮罩保留层次感。 */
+html[data-ag-skin] .settings-modal-backdrop {
+background-color: rgba(8, 14, 10, 0.22);
+}
+
+/* 8.2 设置面板左侧菜单：未选中项走 Tailwind hover:bg-sidebar-muted，
+   在本主题里 #1A2822 只比侧栏 #112820 亮一档，悬浮几乎看不见。
+   按需求直接复用选中项 bg-sidebar-secondary（#18362E）。 */
+:is(
+  html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #root .agy-dialog .bg-sidebar :is(button, a)[class*="hover:bg-sidebar-muted"]:hover,
+:is(
+  html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #root #ag-settings-nav-wrap button:hover {
+  background-color: var(--sidebar-secondary) !important;
+}
+
+
+/* 15. Codex 主题页旧「外观」分组已迁到 Antigravity 原生外观设置，隐藏残留节点。 */
+#ag-s-skin-section {
+  display: none !important;
+}
+
+/* 16. 原生外观设置里的皮肤行：沿用 Antigravity 的 toggle-group 结构，
+   只把文字压到 14px，选中态仍走 data-[pressed]:bg-secondary。 */
+[data-ag-skin-appearance] [data-slot="toggle-group"] {
+  height: 32px;
+}
+
+[data-ag-skin-appearance] [data-slot="toggle-group"] button {
+  font-size: 14px !important;
+  line-height: 20px !important;
+}
+
+
+:is(
+  html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #root #ag-settings-pane .ag-s-qstyle-card[aria-pressed="true"] {
+  background-color: var(--sidebar-secondary) !important;
+  border-color: #62C9A8 !important;
+  color: #EAF3EF !important;
+  box-shadow: inset 0 0 0 1px rgba(98, 201, 168, 0.14) !important;
+}
+
+:is(
+  html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"] body,
+  html[data-ag-skin="forest-night"] body.dark,
+  html[data-ag-skin="forest-night"] body.theme-dark
+) #root #ag-settings-pane .ag-s-qstyle-card[aria-pressed="true"] .ag-s-qstyle-prev {
+  color: #62C9A8 !important;
+}
+
+html[data-ag-skin="meadow"]:not([data-ag-skin-mode="dark"]) body:not(.dark):not(.theme-dark) #root #ag-settings-pane .ag-s-qstyle-card[aria-pressed="true"] {
+  background-color: var(--sidebar-secondary) !important;
+  border-color: #386B4B !important;
+  color: #141614 !important;
+  box-shadow: inset 0 0 0 1px rgba(56, 107, 75, 0.10) !important;
+}
+
+html[data-ag-skin="meadow"]:not([data-ag-skin-mode="dark"]) body:not(.dark):not(.theme-dark) #root #ag-settings-pane .ag-s-qstyle-card[aria-pressed="true"] .ag-s-qstyle-prev {
+  color: #386B4B !important;
+}

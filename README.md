@@ -114,22 +114,25 @@ daemon/forest-skin.mjs ── /json/list ──► 主窗口 page + plugin:// / 
         └─ Runtime.evaluate                        当前文档立即注入
 ```
 
-注入内容分六类：
+注入内容按目标拆分：
 
-1. `skin/skin.css`：完整的两套皮肤，所有颜色变量自带 `!important`，不依赖任何主题插件的基座样式。
-2. `skin/skin.js`：只维护自有属性 `data-ag-os`、`data-ag-skin`、`data-ag-skin-mode`，
+1. `skin/skin.css` + `skin/settings.css`：主窗口的两套皮肤与系统设置弹窗样式，所有颜色变量自带
+   `!important`，不依赖任何主题插件的基座样式。
+2. `skin/plugin.css`：只进入 `plugin://` iframe，保留蜂群页需要的字体轴、主题变量与 `--sw-*`
+   调色板，不加载主窗口的布局、菜单和弹窗规则。
+3. `skin/skin.js`：只维护自有属性 `data-ag-os`、`data-ag-skin`、`data-ag-skin-mode`，
    不读写 `data-ag-preset` / `data-ag-theme-mode`，因此不会被其它主题插件的清理逻辑干扰。
    CSS 选择器同样只匹配自有属性，不要求 codex-theme 安装或运行。
-3. `skin/amark.css` + `skin/amark.js`：Amark 是 MCP App 的 `blob:` iframe，target 标题在
+4. `skin/amark.css` + `skin/amark.js`：Amark 是 MCP App 的 `blob:` iframe，target 标题在
    加载时不稳定。daemon 会对所有非 `plugin://` iframe 注入识别脚本，只有页面标题或
    `vmark` 根结构确认是 Amark 时，才打上 `data-ag-amark` 并挂载样式。
-4. `skin/sidebar-enhance.css` + `skin/sidebar-enhance.js`：只随主窗口 page 注入，读取
+5. `skin/sidebar-enhance.css` + `skin/sidebar-enhance.js`：只随主窗口 page 注入，读取
    React Fiber / Redux 中的会话状态，复用宿主自身的路由与会话服务；plugin:// 与 Amark
    iframe 不加载这部分运行时。
-5. `skin/native-bridge.js` + `skin/power-tools.css` + `skin/power-tools.js`：同样只进入
+6. `skin/native-bridge.js` + `skin/power-tools.css` + `skin/power-tools.js`：同样只进入
    主窗口 page，负责宿主压缩符号探测、会话分支与原位编辑状态机；plugin:// 与 Amark
    iframe 不加载。
-6. `skin/input-tools.js` + daemon 的文件桥：同样只进入主窗口 page，负责长文本粘贴、
+7. `skin/input-tools.js` + daemon 的文件桥：同样只进入主窗口 page，负责长文本粘贴、
    大文件拖入、侧边栏文件夹、文件右键菜单与 SSH 粘贴；plugin:// 与 Amark iframe 不加载，
    也不持有文件桥地址。
 
@@ -194,9 +197,10 @@ pwsh -File install.ps1 -PatchShortcuts
 
 ## 热更新与切换
 
-daemon 每 800ms 检查 `skin.css`、`skin.js`、`sidebar-enhance.css`、`sidebar-enhance.js`、
-`native-bridge.js`、`power-tools.css`、`power-tools.js`、`input-tools.js`、`amark.css` 与
-`amark.js` 的修改时间，保存后自动重注入，不需要重启 Antigravity。文件桥代码
+daemon 每 800ms 检查 `skin.css`、`settings.css`、`plugin.css`、`skin.js`、
+`sidebar-enhance.css`、`sidebar-enhance.js`、`native-bridge.js`、`power-tools.css`、
+`power-tools.js`、`input-tools.js`、`amark.css` 与 `amark.js` 的修改时间，保存后自动重注入，
+不需要重启 Antigravity。文件桥代码
 `daemon/file-bridge.mjs` 属于 daemon 进程，修改后需要重启 daemon。
 
 皮肤入口在 Antigravity 的「系统设置 → 外观界面」卡片底部（日间皮肤 / 夜间皮肤），
@@ -260,7 +264,9 @@ antigravity-codex-skin/
 ├─ uninstall.ps1               停止 daemon、移除自启动与安装目录
 ├─ package.json
 ├─ skin/
-│  ├─ skin.css                 两套皮肤的完整样式
+│  ├─ skin.css                 主窗口两套皮肤的基础样式
+│  ├─ settings.css             系统设置弹窗、dialog 与设置页控件样式（仅主窗口）
+│  ├─ plugin.css               plugin:// iframe 的字体轴、主题变量与蜂群调色板
 │  ├─ skin.js                  frame 属性、标题栏同步、概览菜单打标
 │  ├─ sidebar-enhance.css      侧边栏最近任务、操作菜单与折叠角标样式
 │  ├─ sidebar-enhance.js       侧边栏增强运行时（仅主窗口）
