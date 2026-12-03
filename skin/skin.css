@@ -2809,6 +2809,30 @@ html[data-ag-skin="forest-night"]:has([data-testid="overview-panel-row-plugins"]
   color: var(--ag-sidebar-fg) !important;
 }
 
+/* 8.6.2 标题栏应用菜单（版本 / 检查更新）：容器是普通 div + .surface-opaque.bg-sidebar，
+   不在 role=menu 名单里，会被 .surface-opaque 规则压成 --card 近白；选项悬浮也只有
+   半透明的 --secondary。这里按侧栏色板还原底色，并让悬浮底色与文字跟随主题。 */
+:is(
+  html[data-ag-skin="meadow"]:not([data-ag-skin-mode="dark"]) body:not(.dark):not(.theme-dark)
+) [data-testid="title-menu-bar"] .surface-opaque.bg-sidebar {
+  background-color: var(--sidebar) !important;
+  border-color: var(--sidebar-border) !important;
+  color: var(--ag-sidebar-fg) !important;
+}
+
+:is(
+  html[data-ag-skin="meadow"]:not([data-ag-skin-mode="dark"]) body:not(.dark):not(.theme-dark)
+) [data-testid="title-menu-bar"] .surface-opaque.bg-sidebar [data-testid="title-menu-bar-option"] {
+  color: var(--ag-sidebar-row-fg) !important;
+}
+
+:is(
+  html[data-ag-skin="meadow"]:not([data-ag-skin-mode="dark"]) body:not(.dark):not(.theme-dark)
+) [data-testid="title-menu-bar"] .surface-opaque.bg-sidebar [data-testid="title-menu-bar-option"]:is(:hover, :focus-visible) {
+  background-color: var(--sidebar-secondary) !important;
+  color: var(--ag-sidebar-selected-fg) !important;
+}
+
 /* 8.7 活动视图筛选菜单：组件默认是 #2B2B2B 中性灰，与侧栏浮层不同步。 */
 :is(
   html[data-ag-skin="forest-night"][data-ag-skin-mode="dark"] body,
