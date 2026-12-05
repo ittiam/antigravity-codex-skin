@@ -32,12 +32,12 @@
   const PASTE_ROOT_SELECTOR =
     '.surface-composer-card, [data-testid="agent-input-box"], [data-testid="agy-inline-edit-host"], [data-testid="ag-pt-inline-edit-host"], [aria-label="Message input"], [data-agy-original-aria-label="Message input"]';
   const PASTE_EXCLUDED_SELECTOR =
-    '[data-ag-it-file-menu], [data-ag-it-file-menu-sub], .xterm, .monaco-editor, .monaco-diff-editor, input, textarea';
+    '[data-ag-it-file-menu], [data-ag-it-file-menu-sub], .xterm, .monaco-editor, .monaco-diff-editor, [data-agy-management-page], [data-testid="comment-box"], input, textarea';
   const COMPOSER_DIRECT_SELECTOR =
     '[data-testid="agent-input-box"], [aria-label="Message input"], [data-agy-original-aria-label="Message input"], [data-testid="agy-inline-edit-host"], [data-testid="ag-pt-inline-edit-host"]';
   const COMPOSER_VIEW_SELECTOR = '[data-testid="conversation-view"]';
   const COMPOSER_EXCLUDED_SELECTOR =
-    '.xterm, .monaco-editor, .monaco-diff-editor, [role="tree"], [role="treeitem"], [data-ag-it-file-menu], [data-ag-it-file-menu-sub]';
+    '.xterm, .monaco-editor, .monaco-diff-editor, [data-testid="overview-panel-host"], [role="tree"], [role="treeitem"], [data-ag-it-file-menu], [data-ag-it-file-menu-sub]';
   const COMPOSER_DIALOG_SELECTOR = '[role="dialog"], [aria-modal="true"]';
   const SIDEBAR_SELECTOR =
     '[data-testid="conversation-list-sidebar"], [data-testid="sidebar-navigation-items"], [data-testid="agy-management-trigger"], aside, .bg-sidebar';
@@ -48,7 +48,7 @@
   let prefs = readPrefs();
   let disposed = false;
   let internalDragActive = false;
-  let bypassingSyntheticDrop = false;
+  let bypassingSyntheticEvent = false;
   let sidebarOverlay = null;
   let activeSidebar = null;
   let droppingFolder = false;
@@ -87,8 +87,8 @@
       ? {
           pasteSetting: '长文本粘贴转附件',
           pasteSettingDesc: '超过 2000 字时转为 pasted-N.txt 附件',
-          oversizedSetting: '大文件拖入转引用',
-          oversizedSettingDesc: '超过 20 MB 的文件拖入输入框时插入原生引用',
+          oversizedSetting: '大文件转引用',
+          oversizedSettingDesc: '超过 20 MB 的文件拖入或粘贴时插入原生引用',
           folderSetting: '侧边栏拖入文件夹',
           folderSettingDesc: '把文件夹拖到侧边栏时直接创建项目',
           fileMenuSetting: '文件右键菜单',
@@ -131,7 +131,7 @@
           pasteSetting: 'Collapse long pastes',
           pasteSettingDesc: 'Attach text over 2,000 characters as pasted-N.txt',
           oversizedSetting: 'Large file references',
-          oversizedSettingDesc: 'Insert a native reference when dropping files over 20 MB',
+          oversizedSettingDesc: 'Insert a native reference when dropping or pasting files over 20 MB',
           folderSetting: 'Drop folders on sidebar',
           folderSettingDesc: 'Create a project when a folder is dropped on the sidebar',
           fileMenuSetting: 'File context menu',
@@ -339,17 +339,23 @@
   }
 
   function onPaste(event) {
-    if (disposed || !prefs.paste || !event || event.defaultPrevented) return;
+    if (disposed || !event || event.defaultPrevented) return;
+    const clipboard = event.clipboardData;
+    if (!clipboard) return;
+    const hasFiles =
+      Boolean(clipboard.files?.length) ||
+      Array.from(clipboard.items || []).some((item) => item?.kind === 'file');
+    if (hasFiles) {
+      if (prefs.oversizedDrop) void handleComposerFileTransfer(event, 'paste', false);
+      return;
+    }
+    if (!prefs.paste) return;
     const rawTarget = event.target;
     const target = rawTarget?.nodeType === 3 ? rawTarget.parentElement : rawTarget;
     if (!target || typeof target.closest !== 'function') return;
     if (target.closest(PASTE_EXCLUDED_SELECTOR)) return;
     const editable = target.closest('[contenteditable="true"]');
     if (!editable || !editable.closest(PASTE_ROOT_SELECTOR)) return;
-    const clipboard = event.clipboardData;
-    if (!clipboard) return;
-    if (clipboard.files?.length) return;
-    if (Array.from(clipboard.items || []).some((item) => item?.kind === 'file')) return;
     const pasted = typeof clipboard.getData === 'function' ? String(clipboard.getData('text/plain') || '') : '';
     if (!pasted || pasted.length < PASTE_THRESHOLD) return;
     const blob = typeof Blob === 'function' ? new Blob([pasted]) : null;
@@ -443,6 +449,23 @@
     return null;
   }
 
+  function findComposerPasteTarget(rawTarget) {
+    const target = rawTarget?.nodeType === 3 ? rawTarget.parentElement : rawTarget;
+    if (!target || typeof target.closest !== 'function') return null;
+    if (target.closest(PASTE_EXCLUDED_SELECTOR)) return null;
+    const editable = target.closest('[contenteditable="true"]');
+    return editable?.closest?.(PASTE_ROOT_SELECTOR) ? editable : null;
+  }
+
+  function isComposerMediaFile(file) {
+    return (
+      /^(?:image|audio|video)\//i.test(file?.type || '') ||
+      /\.(?:avif|bmp|gif|heic|heif|ico|jpe?g|png|svg|tiff?|webp|aac|aif[fc]?|amr|flac|m4a|mp3|oga|ogg|opus|wav|wma|avi|m4v|mkv|mov|mp4|mpe?g|ogv|webm|wmv|3g[2p])$/i.test(
+        file?.name || ''
+      )
+    );
+  }
+
   function fileName(rawPath) {
     const clean = String(rawPath || '').replace(/[\\/]+$/, '');
     if (!clean) return '';
@@ -450,11 +473,19 @@
     return parts.length ? parts[parts.length - 1] : '';
   }
 
-  function partitionDroppedFiles(dataTransfer, { getPathForFile, maxBytes = OVERSIZED_THRESHOLD_BYTES } = {}) {
+  function partitionDroppedFiles(
+    dataTransfer,
+    {
+      getPathForFile,
+      maxBytes = OVERSIZED_THRESHOLD_BYTES,
+      nativeHandlesNonMediaOversized = false
+    } = {}
+  ) {
     const oversizedRefs = [];
     const normalFiles = [];
     const unresolvedOversized = [];
-    if (!dataTransfer) return { oversizedRefs, normalFiles, unresolvedOversized };
+    const passthroughFiles = [];
+    if (!dataTransfer) return { oversizedRefs, normalFiles, unresolvedOversized, passthroughFiles };
     const threshold = Number.isFinite(Number(maxBytes)) && Number(maxBytes) > 0
       ? Number(maxBytes)
       : OVERSIZED_THRESHOLD_BYTES;
@@ -480,8 +511,14 @@
       }
       const isDirectory = Boolean(entry?.isDirectory);
       const size = Number(file.size);
-      if (isDirectory || !Number.isFinite(size) || size <= threshold) {
+      if (
+        isDirectory ||
+        !Number.isFinite(size) ||
+        size <= threshold ||
+        (nativeHandlesNonMediaOversized && !isComposerMediaFile(file))
+      ) {
         normalFiles.push(file);
+        passthroughFiles.push(file);
         continue;
       }
       let rawPath = '';
@@ -495,6 +532,7 @@
       const uri = rawPath ? bridge.localPathToFileUri(rawPath) : '';
       if (!uri) {
         unresolvedOversized.push(file);
+        passthroughFiles.push(file);
         continue;
       }
       if (seen.has(uri)) continue;
@@ -507,7 +545,7 @@
         size
       });
     }
-    return { oversizedRefs, normalFiles, unresolvedOversized };
+    return { oversizedRefs, normalFiles, unresolvedOversized, passthroughFiles };
   }
 
   function dismissNativeOverlay(target) {
@@ -536,19 +574,24 @@
     } catch (e) {}
   }
 
-  function forwardViaSyntheticDrop(target, files) {
+  function forwardViaSyntheticEvent(type, target, files) {
+    const isPaste = type === 'paste';
     const view = document.defaultView || window;
-    const DragEventCtor = view?.DragEvent || globalThis.DragEvent;
+    const EventCtor = isPaste
+      ? view?.ClipboardEvent || globalThis.ClipboardEvent
+      : view?.DragEvent || globalThis.DragEvent;
     const DataTransferCtor = view?.DataTransfer || globalThis.DataTransfer;
-    if (!target || !DragEventCtor || !DataTransferCtor || !files?.length) return false;
+    if (!target || !EventCtor || !DataTransferCtor || !files?.length) return false;
     try {
       const dataTransfer = new DataTransferCtor();
       for (const file of files) dataTransfer.items.add(file);
-      target.dispatchEvent(new DragEventCtor('drop', {
-        bubbles: true,
-        cancelable: true,
-        dataTransfer
-      }));
+      target.dispatchEvent(
+        new EventCtor(type, {
+          bubbles: true,
+          cancelable: true,
+          ...(isPaste ? { clipboardData: dataTransfer } : { dataTransfer })
+        })
+      );
       return true;
     } catch (e) {
       return false;
@@ -556,81 +599,120 @@
   }
 
   function runBypassing(fn) {
-    bypassingSyntheticDrop = true;
+    bypassingSyntheticEvent = true;
     try {
       return fn();
     } finally {
-      bypassingSyntheticDrop = false;
+      bypassingSyntheticEvent = false;
     }
   }
 
-  async function onComposerDrop(event) {
-    if (bypassingSyntheticDrop) return;
-    const wasInternal = internalDragActive;
-    internalDragActive = false;
-    if (disposed || !prefs.oversizedDrop || event?.defaultPrevented) return;
-    if (!isExternalFileDrag(event?.dataTransfer, wasInternal)) return;
-    const target = findComposerDropTarget(event.target, event);
-    if (!target) return;
-    const { oversizedRefs, normalFiles, unresolvedOversized } = partitionDroppedFiles(event.dataTransfer, {
-      getPathForFile: (file) => globalThis.electronNative?.getPathForFile?.(file) || file?.path || '',
-      maxBytes: OVERSIZED_THRESHOLD_BYTES
-    });
-    if (!oversizedRefs.length) return;
-    if (!bridge.canAttachMention(target)) return;
-    event.preventDefault?.();
-    event.stopPropagation?.();
+  // 合成事件之前确认目标仍是同一会话的同一个编辑器，避免流式结束时把文件
+  // 重新投递到已经卸载或切走的输入框。
+  function replayGuard(target) {
+    const composer = bridge.getComposer(target);
+    const editor = composer?.editor;
+    const identity = () => bridge.getComposerCascadeId?.(target) || bridge.currentConversationId?.() || '';
+    const cascadeId = identity();
+    return () =>
+      target?.isConnected !== false &&
+      bridge.getComposer(target)?.editor === editor &&
+      identity() === cascadeId;
+  }
 
-    const passthrough = [...normalFiles, ...unresolvedOversized];
-    const overlayTarget = event.target || target;
-    let forwardedError = null;
-    if (!passthrough.length) {
-      runBypassing(() => dismissNativeOverlay(overlayTarget));
-    } else {
-      let forwarded = false;
-      try {
-        const box = bridge.getComposer(target)?.box;
-        if (box?.attachFiles) {
-          await box.attachFiles(passthrough);
-          forwarded = true;
-        }
-      } catch (error) {
-        forwardedError = error;
-      }
-      if (!forwarded) {
-        const sent = runBypassing(() => forwardViaSyntheticDrop(overlayTarget, passthrough));
-        if (!sent) runBypassing(() => dismissNativeOverlay(overlayTarget));
-      } else {
-        runBypassing(() => dismissNativeOverlay(overlayTarget));
-      }
-    }
+  function reportFileFailure(message) {
     if (disposed) return;
+    const detail = String(message || '').trim();
+    notify(detail ? `${copy().attachFailed}\n${detail}` : copy().attachFailed, 'error');
+  }
 
+  async function forwardFiles(files, target, eventTarget, type) {
+    const canReplay = replayGuard(target);
+    let replayed = false;
     try {
-      for (const entry of oversizedRefs) {
-        await bridge.attachFileToComposer({
-          mode: 'mention',
-          kind: 'file',
-          uri: entry.uri,
-          path: entry.path,
-          name: entry.name,
-          size: entry.size,
-          oversized: true
-        }, target);
+      if (!files?.length) return;
+      const box = bridge.getComposer(target)?.box;
+      if (box?.attachFiles) {
+        const result = await box.attachFiles(files);
+        if (result !== false && result?.ok !== false) return;
       }
-      const names = oversizedRefs.map((item) => item.name || item.path).filter(Boolean).join(', ');
-      notify(
-        oversizedRefs.length === 1
-          ? `${copy().largeInserted}\n${names}`
-          : `${format(copy().largeInsertedMany, { count: oversizedRefs.length })}\n${names}`,
-        'success'
-      );
-      if (forwardedError) {
-        notify(`${copy().attachFailed}\n${String(forwardedError?.message || forwardedError)}`, 'error');
+      if (canReplay()) replayed = runBypassing(() => forwardViaSyntheticEvent(type, eventTarget, files));
+      if (type === 'paste' && !replayed) {
+        reportFileFailure(files.map((file) => file.name).filter(Boolean).join(', '));
       }
     } catch (error) {
-      notify(`${copy().attachFailed}\n${String(error?.message || error)}`, 'error');
+      reportFileFailure(error?.message || error);
+    } finally {
+      if (type === 'drop' && !replayed && !disposed && canReplay()) {
+        runBypassing(() => dismissNativeOverlay(eventTarget));
+      }
     }
+  }
+
+  async function insertMentions(entries, target) {
+    await Promise.all(
+      entries.map((entry) =>
+        bridge.attachFileToComposer(
+          {
+            mode: 'mention',
+            kind: 'file',
+            uri: entry.uri,
+            path: entry.path,
+            name: entry.name,
+            size: entry.size,
+            oversized: true
+          },
+          target
+        )
+      )
+    );
+    if (disposed) return;
+    const names = entries.map((item) => item.name || item.path).filter(Boolean).join(', ');
+    notify(
+      entries.length === 1
+        ? `${copy().largeInserted}\n${names}`
+        : `${format(copy().largeInsertedMany, { count: entries.length })}\n${names}`,
+      'success'
+    );
+  }
+
+  async function handleComposerFileTransfer(event, type, internal = internalDragActive) {
+    if (bypassingSyntheticEvent || disposed || !event || !prefs.oversizedDrop) return false;
+    const isPaste = type === 'paste';
+    if (!isPaste) internalDragActive = false;
+    if (event.defaultPrevented) return false;
+    if (!isPaste && !isExternalFileDrag(event.dataTransfer, internal)) return false;
+    const transfer = isPaste ? event.clipboardData : event.dataTransfer;
+    if (!transfer) return false;
+    const target = isPaste ? findComposerPasteTarget(event.target) : findComposerDropTarget(event.target, event);
+    if (!target) return false;
+    const { oversizedRefs, passthroughFiles } = partitionDroppedFiles(transfer, {
+      getPathForFile: (file) => globalThis.electronNative?.getPathForFile?.(file) || file?.path || '',
+      maxBytes: OVERSIZED_THRESHOLD_BYTES,
+      nativeHandlesNonMediaOversized: bridge.composerCanReadLocalPaths?.(target) === true
+    });
+    if (!oversizedRefs.length) return false;
+    if (!bridge.canAttachMention(target)) return false;
+    event.preventDefault?.();
+    if (isPaste && event.stopImmediatePropagation) event.stopImmediatePropagation();
+    else event.stopPropagation?.();
+    const eventTarget = isPaste ? target : event.target || target;
+    try {
+      await Promise.all([
+        forwardFiles(passthroughFiles, target, eventTarget, type),
+        insertMentions(oversizedRefs, target)
+      ]);
+    } catch (error) {
+      reportFileFailure(error?.message || error);
+    }
+    return true;
+  }
+
+  function onComposerDrop(event) {
+    if (bypassingSyntheticEvent || disposed || !prefs.oversizedDrop) return;
+    const wasInternal = internalDragActive;
+    internalDragActive = false;
+    void handleComposerFileTransfer(event, 'drop', wasInternal);
   }
 
   // ---------------------------------------------------------- sidebar folder drop
@@ -1207,6 +1289,8 @@
       setPrefs,
       copy,
       sshCommandDestination,
+      findComposerPasteTarget,
+      isComposerMediaFile,
       partitionDroppedFiles,
       extractDroppedEntries,
       getPrefs: () => ({ ...prefs })

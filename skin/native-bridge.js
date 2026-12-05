@@ -256,6 +256,75 @@
     return holder?.store || holder || null;
   }
 
+  // 宿主的状态枚举：2=运行中，3=停止中，4=等待中，9=步骤等待用户/工具。
+  const TERMINAL_REASONS = new Set([1, 2, 3, 6, 11]);
+
+  function inspectChildStatus(entry, waiting) {
+    if (!entry || typeof entry !== 'object') return null;
+    if (entry.killed) return { active: false };
+    const status = Number(entry.status || 0);
+    const reason =
+      entry.executorMetadata?.terminationReason ??
+      entry.latestExecutorTerminationReason ??
+      entry.terminationReason;
+    const active =
+      status === 2 ||
+      status === 3 ||
+      status === 4 ||
+      waiting ||
+      (status === 1 && !TERMINAL_REASONS.has(reason) && Boolean(entry.notFullyIdle));
+    return active || status === 1 || TERMINAL_REASONS.has(reason)
+      ? { active, waiting, stopping: status === 3 }
+      : null;
+  }
+
+  function inspectAgentActivity(state) {
+    const steps = state?.trajectorySlice?.stepsInSlice;
+    const turnStart = Array.isArray(state?.turns) ? state.turns.at(-1)?.startStepIndex : null;
+    const start = Number(state?.trajectorySlice?.stepsSlice?.startIndex || 0);
+    const waiting =
+      (Array.isArray(state?.waitingSteps) && state.waitingSteps.length > 0) ||
+      (Array.isArray(steps) &&
+        Number.isInteger(turnStart) &&
+        steps.some((step, index) => start + index >= turnStart && step?.status === 9));
+    return inspectChildStatus(state, waiting);
+  }
+
+  // 与原位编辑共享输入框时，宿主正在跑同一会话就不能回退/重发，否则会撕裂轨迹。
+  function isMessageEditBusy(cascadeId, source) {
+    if (!cascadeId) return false;
+    const roots = [
+      source,
+      doc?.querySelector?.('[data-testid="agent-input-box"]'),
+      doc?.querySelector?.('[data-testid="conversation-view"]')
+    ].filter(Boolean);
+    const visited = new Set();
+    for (const root of roots) {
+      if (visited.has(root)) continue;
+      visited.add(root);
+      for (const value of providersOf(root)) {
+        const context = value?.cascadeContext;
+        const state = context?.state;
+        let resolved = null;
+        try {
+          resolved = state?.agentStateProvider?.getState?.() || null;
+        } catch (e) {}
+        const identity =
+          resolved?.conversationId ||
+          state?.conversationId ||
+          context?.cascadeId ||
+          value?.conversationId;
+        if (identity !== cascadeId) continue;
+        if (inspectAgentActivity(resolved || state)?.active) return true;
+      }
+    }
+    try {
+      const summary = getStore(source || doc?.body)?.getState?.()?.trajectorySummaries?.summaries?.[cascadeId];
+      if (inspectChildStatus(summary)?.active) return true;
+    } catch (e) {}
+    return false;
+  }
+
   function getComposer(element) {
     const chat = getChatContext(element);
     const holder = chat || findProvider(element, (value) => Boolean(value?.inputBoxRef?.current));
@@ -285,21 +354,29 @@
   }
 
   function applyEditorSnapshot(editor, snapshot) {
-    if (!editor?.setEditorState || !snapshot) return false;
+    if (!editor?.setEditorState || !snapshot || typeof snapshot !== 'object') return false;
     const symbols = getSymbols();
     try {
-      if (snapshot.json && typeof symbols.IJ === 'function') {
-        editor.setEditorState(symbols.IJ(editor, JSON.stringify(snapshot.json)));
-        return true;
+      const json = typeof snapshot.json === 'string' ? snapshot.json : snapshot.json ? JSON.stringify(snapshot.json) : '';
+      if (json && typeof symbols.IJ === 'function') {
+        const parsed = symbols.IJ(editor, json);
+        if (parsed !== undefined && parsed !== null && editor.setEditorState(parsed) !== false) return true;
       }
     } catch (e) {}
     try {
-      if (snapshot.state) {
-        editor.setEditorState(snapshot.state);
+      if (snapshot.state !== undefined && snapshot.state !== null && editor.setEditorState(snapshot.state) !== false) {
         return true;
       }
     } catch (e) {}
     return false;
+  }
+
+  function composerCanReadLocalPaths(sourceEl) {
+    try {
+      return getComposer(sourceEl)?.box?.agentCanReadLocalPaths?.() === true;
+    } catch (e) {
+      return false;
+    }
   }
 
   function setEditorItems(editor, items) {
@@ -1145,6 +1222,8 @@
     getRouter,
     getStore,
     getComposer,
+    isMessageEditBusy,
+    inspectChildStatus,
     snapshotEditorState,
     applyEditorSnapshot,
     setEditorItems,
@@ -1167,6 +1246,7 @@
     findExistingLocalProject,
     mergePinnedProjectIds,
     composerSupportsTextAttach,
+    composerCanReadLocalPaths,
     canAttachMention,
     attachFileToComposer,
     getProjectService,

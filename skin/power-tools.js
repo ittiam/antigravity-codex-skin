@@ -37,6 +37,9 @@
   let lastRoute = location.pathname;
   let pendingEdit = null;
   const suspendedEdits = new Map();
+  const composerRecoveries = new Map();
+  const editSubmissions = new Set();
+  let openEditRequest = null;
   const branching = new Set();
   const externalSettings = new Map();
   let observer = null;
@@ -73,6 +76,9 @@
           send: '发送',
           empty: '请输入消息',
           unsupported: '当前消息不支持编辑',
+          editBusy: '请等待当前轮次结束后再编辑消息',
+          editUnavailable: '暂时无法编辑此消息',
+          editRevertFailed: '无法回退到此消息，你的修改已保留',
           branchFailed: '无法创建会话分支',
           sendFailed: '重新发送失败，草稿已保留',
           sent: '已重新发送',
@@ -91,6 +97,9 @@
           send: 'Send',
           empty: 'Enter a message',
           unsupported: 'This message cannot be edited',
+          editBusy: 'Wait for the current turn to finish before editing this message',
+          editUnavailable: 'This message cannot be edited right now',
+          editRevertFailed: 'Could not revert to this message. Your edit was kept',
           branchFailed: 'Unable to branch conversation',
           sendFailed: 'Resend failed. Your draft was kept',
           sent: 'Message resent',
@@ -362,59 +371,112 @@
     return false;
   }
 
-  function restoreComposerHome(edit) {
-    if (!edit) return;
+  // 宿主在流式结束时可能替换同会话的输入框；旧 inputBox 一旦脱离 React 树
+  // 就不能再插回原位，只能找到新挂载的输入框并把草稿恢复到它上面。
+  function findMountedEditComposer(cascadeId) {
+    const inputs = document.querySelectorAll?.('[data-testid="agent-input-box"]') || [];
+    for (const inputBox of inputs) {
+      if (!inputBox?.isConnected || inputBox.closest?.('[data-ag-pt-inline-edit-host]')) continue;
+      const target = bridge.getComposer(inputBox);
+      const identity =
+        bridge.getComposerCascadeId(inputBox) ||
+        bridge.getComposerCascadeId(target?.box?.getInputCardElement?.()) ||
+        '';
+      if (identity === cascadeId && target?.box && target?.editor) {
+        return { inputBox, box: target.box, editor: target.editor };
+      }
+    }
+    return null;
+  }
+
+  function restoreComposerHome(edit, restoreDraft = true) {
+    if (!edit) return false;
     try {
-      const { inputBox, homeParent, homeNext, host } = edit;
-      if (inputBox && homeParent?.isConnected !== false) {
-        const reference = homeNext?.parentNode === homeParent ? homeNext : null;
-        if (inputBox.parentNode !== homeParent || inputBox.nextSibling !== reference) {
-          homeParent.insertBefore(inputBox, reference);
+      const homeId = bridge.getComposerCascadeId(edit.homeParent);
+      const homeMatches = homeId ? homeId === edit.cascadeId : currentConversationId() === (edit.homeRoute || '');
+      const connectedHome = Boolean(edit.homeParent?.isConnected) && homeMatches;
+      let target =
+        connectedHome && edit.inputBox?.parentNode === edit.homeParent
+          ? { inputBox: edit.inputBox, box: edit.box, editor: edit.editor }
+          : findMountedEditComposer(edit.cascadeId);
+      if (!target && edit.inputBox && connectedHome) {
+        if (edit.inputBox.parentNode === edit.host) {
+          const reference = edit.homeNext?.parentNode === edit.homeParent ? edit.homeNext : null;
+          edit.homeParent.insertBefore(edit.inputBox, reference);
+        }
+        if (edit.inputBox.parentNode === edit.homeParent) {
+          target = { inputBox: edit.inputBox, box: edit.box, editor: edit.editor };
         }
       }
-      host?.remove?.();
+      if (!target) return false;
+      if (restoreDraft) {
+        if (!bridge.applyEditorSnapshot(target.editor, edit.savedSnapshot)) return false;
+        try {
+          target.box?.setMediaAttachments?.(edit.savedMedia || []);
+        } catch (e) {}
+      }
+      if (edit.inputBox !== target.inputBox && edit.inputBox?.parentNode === edit.host) {
+        edit.inputBox.remove?.();
+      }
+      if (edit.inputBox?.parentNode === edit.host) return false;
+      edit.host?.remove?.();
       edit.element?.removeAttribute?.('data-ag-pt-editing-target');
-    } catch (e) {}
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function preserveEdit(edit, editSnapshot, editMedia) {
+    const record = {
+      cascadeId: edit.cascadeId,
+      stepIndex: edit.stepIndex,
+      originalItems: edit.originalItems,
+      editSnapshot,
+      editMedia,
+      savedSnapshot: edit.savedSnapshot,
+      savedMedia: edit.savedMedia,
+      comments: edit.comments,
+      route: edit.route
+    };
+    suspendedEdits.set(edit.cascadeId, record);
+    return record;
+  }
+
+  function endInlineEdit(edit, restoreDraft = true) {
+    pendingEdit = null;
+    edit.restoreDraft = restoreDraft;
+    if (!restoreComposerHome(edit, restoreDraft)) {
+      composerRecoveries.set(edit.cascadeId, edit);
+      if (edit.host) edit.host.inert = true;
+    }
+  }
+
+  function retryComposerRecoveries(cascadeId = '') {
+    for (const [id, record] of composerRecoveries) {
+      if (cascadeId && id !== cascadeId) continue;
+      if (restoreComposerHome(record, record.restoreDraft !== false)) composerRecoveries.delete(id);
+    }
+    return cascadeId ? !composerRecoveries.has(cascadeId) : true;
   }
 
   function suspendEdit({ restoreDraft = true } = {}) {
     const current = pendingEdit;
     if (!current) return null;
-    pendingEdit = null;
-    const record = {
-      cascadeId: current.cascadeId,
-      stepIndex: current.stepIndex,
-      originalItems: current.originalItems,
-      editSnapshot: bridge.snapshotEditorState(current.editor),
-      editMedia: [...(current.box?.getMediaAttachments?.() || [])],
-      savedSnapshot: current.savedSnapshot,
-      savedMedia: current.savedMedia,
-      comments: current.comments,
-      route: current.route
-    };
-    suspendedEdits.set(current.cascadeId, record);
-    restoreComposerHome(current);
-    if (restoreDraft && current.route === location.pathname) {
-      bridge.applyEditorSnapshot(current.editor, current.savedSnapshot);
-      try {
-        current.box?.setMediaAttachments?.(current.savedMedia || []);
-      } catch (e) {}
-    }
+    const record = preserveEdit(
+      current,
+      bridge.snapshotEditorState(current.editor),
+      [...(current.box?.getMediaAttachments?.() || [])]
+    );
+    endInlineEdit(current, restoreDraft);
     return record;
   }
 
   function cancelEdit({ restoreDraft = true } = {}) {
     const current = pendingEdit;
     if (!current) return false;
-    pendingEdit = null;
     suspendedEdits.delete(current.cascadeId);
-    restoreComposerHome(current);
-    if (restoreDraft) {
-      bridge.applyEditorSnapshot(current.editor, current.savedSnapshot);
-      try {
-        current.box?.setMediaAttachments?.(current.savedMedia || []);
-      } catch (e) {}
-    }
+    endInlineEdit(current, restoreDraft);
     return true;
   }
 
@@ -447,7 +509,11 @@
     send.setAttribute('data-ag-pt-edit-send', '1');
     send.textContent = t.send;
     banner.append(title, hint, cancel, send);
-    host.appendChild(banner);
+    const status = document.createElement('div');
+    status.className = 'ag-pt-edit-status';
+    status.setAttribute('role', 'status');
+    status.setAttribute('data-ag-pt-edit-status', '1');
+    host.append(banner, status);
 
     const actions = edit.element.querySelector?.('[data-testid="user-message-actions"]');
     if (actions?.parentNode === edit.element) edit.element.insertBefore(host, actions);
@@ -456,6 +522,7 @@
     edit.element.setAttribute('data-ag-pt-editing-target', '1');
     edit.host = host;
     edit.banner = banner;
+    edit.status = status;
     edit.sendButton = send;
     pendingEdit = edit;
 
@@ -518,22 +585,51 @@
 
   async function beginEdit(element) {
     const t = copy();
+    if (!prefs.edit || disposed || element?.isConnected === false) throw new Error(t.editUnavailable);
     const message = bridge.getUserMessage(element);
     if (!message) throw new Error(t.unsupported);
     const stepIndex = bridge.getStepIndex(message.metadata);
     if (stepIndex < 0) throw new Error(t.unsupported);
-    const { chat, box, editor, inputBox, view } = bridge.getComposer(element);
+    if (editSubmissions.has(message.cascadeId) || bridge.isMessageEditBusy?.(message.cascadeId, element)) {
+      throw new Error(t.editBusy);
+    }
+    if (pendingEdit?.cascadeId === message.cascadeId && pendingEdit.stepIndex === stepIndex) {
+      pendingEdit.editor?.focus?.();
+      return pendingEdit;
+    }
+    if (!pendingEdit && suspendedEdits.get(message.cascadeId)?.stepIndex === stepIndex) {
+      const resumed = tryResumeSuspendedEdit();
+      if (resumed) return resumed;
+      throw new Error(t.editUnavailable);
+    }
+    const request = {};
+    openEditRequest = request;
+    const route = location.pathname;
+    let { chat, box, editor, inputBox, view } = bridge.getComposer(element);
     if (!chat || !box || !editor || !inputBox || !view) throw new Error(t.unsupported);
     if (chat.stepHandler?.isViewOnlyMode?.()) throw new Error(t.unsupported);
 
-    if (pendingEdit?.cascadeId === message.cascadeId) {
-      if (pendingEdit.stepIndex === stepIndex) {
-        pendingEdit.editor?.focus?.();
-        return pendingEdit;
-      }
-      suspendEdit({ restoreDraft: true });
-    } else if (pendingEdit) {
-      suspendEdit({ restoreDraft: true });
+    const media = await bridge.hydrateMedia(message.step.media, chat.stepHandler);
+    if (
+      openEditRequest !== request ||
+      disposed ||
+      !prefs.edit ||
+      element.isConnected === false ||
+      route !== location.pathname
+    ) {
+      return null;
+    }
+    if (editSubmissions.has(message.cascadeId) || bridge.isMessageEditBusy?.(message.cascadeId, element)) {
+      throw new Error(t.editBusy);
+    }
+    if (pendingEdit) {
+      if (pendingEdit.cascadeId === message.cascadeId) cancelEdit({ restoreDraft: true });
+      else suspendEdit({ restoreDraft: true });
+    }
+    if (!retryComposerRecoveries(message.cascadeId)) throw new Error(t.editUnavailable);
+    ({ chat, box, editor, inputBox, view } = bridge.getComposer(element));
+    if (!chat || !box || !editor || !inputBox || !view || inputBox.isConnected === false) {
+      throw new Error(t.editUnavailable);
     }
 
     const prior = suspendedEdits.get(message.cascadeId);
@@ -541,7 +637,6 @@
     const savedMedia = prior?.savedMedia || [...(box.getMediaAttachments?.() || [])];
     suspendedEdits.delete(message.cascadeId);
     bridge.setEditorItems(editor, message.step.items || []);
-    const media = await bridge.hydrateMedia(message.step.media, chat.stepHandler);
     try {
       box.setMediaAttachments?.(media);
     } catch (e) {}
@@ -573,8 +668,17 @@
       },
       optimistic: bridge.findProvider(element, (value) => typeof value?.applyOptimisticRevert === 'function'),
       service: bridge.getService(element),
+      homeRoute: route,
       route: location.pathname
     });
+  }
+
+  function reportEditFeedback(edit, message, tone = 'error') {
+    if (!message) return;
+    try {
+      if (edit?.status) edit.status.textContent = message;
+    } catch (e) {}
+    showToast(message, tone);
   }
 
   async function submitEdit() {
@@ -588,17 +692,19 @@
       edit.editor?.focus?.();
       return false;
     }
+    if (editSubmissions.has(edit.cascadeId)) return false;
+    if (bridge.isMessageEditBusy?.(edit.cascadeId, edit.element)) {
+      reportEditFeedback(edit, t.editBusy);
+      edit.editor?.focus?.();
+      return false;
+    }
+    const editSnapshot = bridge.snapshotEditorState(edit.editor);
+    const nextItems = bridge.replaceText(edit.originalItems, text);
     edit.submitting = true;
     edit.sendButton.disabled = true;
     edit.banner?.classList?.add('is-submitting');
-    const nextItems = bridge.replaceText(edit.originalItems, text);
-    restoreComposerHome(edit);
-    bridge.applyEditorSnapshot(edit.editor, edit.savedSnapshot);
-    try {
-      edit.box?.setMediaAttachments?.(edit.savedMedia || []);
-    } catch (e) {}
-    pendingEdit = null;
-    suspendedEdits.delete(edit.cascadeId);
+    editSubmissions.add(edit.cascadeId);
+    endInlineEdit(edit, true);
 
     const optimistic = edit.optimistic?.applyOptimisticRevert?.(edit.cascadeId, edit.stepIndex - 1);
     let reverted = false;
@@ -621,15 +727,23 @@
       showToast(t.sent, 'success');
       return true;
     } catch (error) {
-      try {
-        bridge.setEditorItems(edit.editor, nextItems);
-        edit.box?.setMediaAttachments?.(media);
-      } catch (e) {}
-      showToast(`${t.sendFailed}：${error.message || error}`, 'error');
+      if (reverted) {
+        // 旧消息已经回退，发送失败时把编辑后的内容放回底部输入框，避免草稿丢失。
+        const draft = { ...edit, savedSnapshot: editSnapshot, savedMedia: media, restoreDraft: true };
+        if (!restoreComposerHome(draft, true)) composerRecoveries.set(edit.cascadeId, draft);
+        else composerRecoveries.delete(edit.cascadeId);
+        showToast(t.sendFailed, 'error');
+      } else {
+        preserveEdit(edit, editSnapshot, media);
+        showToast(t.editRevertFailed, 'error');
+        setTimeout(() => {
+          if (!disposed && prefs.edit) tryResumeSuspendedEdit();
+        }, 0);
+      }
       return false;
     } finally {
+      editSubmissions.delete(edit.cascadeId);
       optimistic?.dispose?.();
-      if (!reverted) edit.editor?.focus?.();
     }
   }
 
@@ -678,14 +792,20 @@
       return message && message.cascadeId === id && bridge.getStepIndex(message.metadata) === record.stepIndex;
     });
     if (!element) return;
+    if (editSubmissions.has(id) || bridge.isMessageEditBusy?.(id, element)) return;
+    if (!retryComposerRecoveries(id)) return;
     const { chat, box, editor, inputBox, view } = bridge.getComposer(element);
     if (!chat || !box || !editor || !inputBox || !view) return;
     suspendedEdits.delete(id);
-    bridge.applyEditorSnapshot(editor, record.editSnapshot);
+    const savedSnapshot = bridge.snapshotEditorState(editor);
+    if (!bridge.applyEditorSnapshot(editor, record.editSnapshot)) return;
     try {
       box.setMediaAttachments?.(record.editMedia || []);
-    } catch (e) {}
-    mountInlineEdit({
+    } catch (e) {
+      bridge.applyEditorSnapshot(editor, savedSnapshot);
+      return;
+    }
+    return mountInlineEdit({
       cascadeId: id,
       stepIndex: record.stepIndex,
       originalItems: record.originalItems || [],
@@ -702,6 +822,7 @@
       comments: record.comments,
       optimistic: bridge.findProvider(element, (value) => typeof value?.applyOptimisticRevert === 'function'),
       service: bridge.getService(element),
+      homeRoute: record.route || location.pathname,
       route: location.pathname
     });
   }
@@ -714,6 +835,8 @@
   }
 
   function cleanupEditUi() {
+    composerRecoveries.clear();
+    openEditRequest = null;
     for (const node of document.querySelectorAll(
       '[data-ag-pt-edit-button], [data-ag-pt-inline-edit-host]'
     )) {
@@ -949,6 +1072,7 @@
 
   function enhance() {
     if (disposed) return;
+    retryComposerRecoveries();
     reconcilePendingEdit();
     applyPreferences();
     ensureTerminalFont();
@@ -987,6 +1111,8 @@
     cancelEdit();
     disposed = true;
     suspendedEdits.clear();
+    composerRecoveries.clear();
+    editSubmissions.clear();
     branching.clear();
     if (enhanceTimer) clearTimeout(enhanceTimer);
     if (routeTimer) clearInterval(routeTimer);
@@ -1033,6 +1159,7 @@
           }
         : null,
       suspendedEdits: suspendedEdits.size,
+      composerRecoveries: composerRecoveries.size,
       responseActions: document.querySelectorAll('[data-ag-pt-response-actions]').length,
       editButtons: document.querySelectorAll('[data-ag-pt-edit-button]').length
     }),

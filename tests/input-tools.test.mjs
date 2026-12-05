@@ -194,6 +194,35 @@ test('dropped files split into oversized references, passthrough files and unres
     assert.equal(result.oversizedRefs[0].name, 'big.bin');
     assert.equal(result.normalFiles.length, 2);
     assert.equal(result.unresolvedOversized.length, 1);
+    assert.equal(result.passthroughFiles.length, 3);
+  } finally {
+    env.restore();
+  }
+});
+
+test('large non-media files pass through when the host can read local paths', () => {
+  const env = loadInputTools();
+  try {
+    const { partitionDroppedFiles, isComposerMediaFile } = env.api;
+    assert.equal(isComposerMediaFile({ name: 'clip.MP4', type: '' }), true);
+    assert.equal(isComposerMediaFile({ name: 'report.zip', type: 'application/zip' }), false);
+    const largeZip = { name: 'bundle.zip', size: 30 * 1024 * 1024, path: 'C:\\tmp\\bundle.zip' };
+    const largePng = { name: 'shot.png', size: 30 * 1024 * 1024, path: 'C:\\tmp\\shot.png' };
+    const transfer = {
+      files: [largeZip, largePng],
+      items: [
+        { kind: 'file', getAsFile: () => largeZip, webkitGetAsEntry: () => ({ isFile: true }) },
+        { kind: 'file', getAsFile: () => largePng, webkitGetAsEntry: () => ({ isFile: true }) }
+      ]
+    };
+    const native = partitionDroppedFiles(transfer, {
+      getPathForFile: (file) => file.path,
+      nativeHandlesNonMediaOversized: true
+    });
+    assert.deepEqual(native.oversizedRefs.map((item) => item.name), ['shot.png']);
+    assert.deepEqual(native.passthroughFiles.map((file) => file.name), ['bundle.zip']);
+    const fallback = partitionDroppedFiles(transfer, { getPathForFile: (file) => file.path });
+    assert.deepEqual(fallback.oversizedRefs.map((item) => item.name), ['bundle.zip', 'shot.png']);
   } finally {
     env.restore();
   }
@@ -204,6 +233,11 @@ test('input-tools CSS and daemon wiring are present', () => {
   assert.match(CSS_SRC, /\.ag-it-file-submenu/);
   assert.match(CSS_SRC, /\.ag-it-sidebar-drop-overlay/);
   assert.match(CSS_SRC, /data-ag-it-project-highlight/);
+  assert.match(INPUT_SRC, /function findComposerPasteTarget/);
+  assert.match(INPUT_SRC, /function isComposerMediaFile/);
+  assert.match(INPUT_SRC, /nativeHandlesNonMediaOversized/);
+  assert.match(INPUT_SRC, /ClipboardEvent/);
+  assert.match(INPUT_SRC, /composerCanReadLocalPaths/);
   assert.match(DAEMON_SRC, /INPUT_JS_PATH/);
   assert.match(DAEMON_SRC, /startFileBridge/);
   assert.match(DAEMON_SRC, /__AG_FOREST_FILE_BRIDGE__/);

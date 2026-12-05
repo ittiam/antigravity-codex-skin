@@ -456,3 +456,23 @@ test('preferences default on, persist independently and honor explicit false', (
     env.restore();
   }
 });
+
+test('edit busy detection follows host status and terminal reasons', () => {
+  const env = loadBridge();
+  try {
+    const { inspectChildStatus } = env.api;
+    assert.equal(inspectChildStatus({ status: 2 })?.active, true);
+    assert.equal(inspectChildStatus({ status: 3 })?.stopping, true);
+    assert.equal(inspectChildStatus({ status: 1, notFullyIdle: true, terminationReason: 0 })?.active, true);
+    assert.equal(inspectChildStatus({ status: 1, terminationReason: 2 })?.active, false);
+    assert.equal(inspectChildStatus({ status: 6 })?.active ?? false, false);
+    assert.equal(inspectChildStatus({ status: 2, killed: true })?.active, false);
+    assert.match(POWER_SRC, /function reportEditFeedback/);
+    assert.match(POWER_SRC, /composerRecoveries/);
+    assert.match(POWER_SRC, /editSubmissions/);
+    assert.match(POWER_SRC, /data-ag-pt-edit-status/);
+    assert.match(CSS_SRC, /\.ag-pt-edit-status/);
+  } finally {
+    env.restore();
+  }
+});

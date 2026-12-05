@@ -109,6 +109,22 @@
   font-size: 12px;
 }
 
+.ag-pt-edit-status {
+  min-width: 0;
+  padding: 0 2px;
+  color: var(--destructive, #b42318);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.ag-pt-edit-status:empty {
+  display: none;
+}
+
+.ag-pt-edit-banner.is-submitting {
+  opacity: 0.72;
+}
+
 .ag-pt-edit-title {
   min-width: 0;
   overflow: hidden;

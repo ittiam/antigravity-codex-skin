@@ -91,3 +91,11 @@ html[data-ag-skin="forest-night"]:not(#ag-skin-shield) body.theme-dark {
   --sw-primary: #469155 !important;
   --sw-secondary: rgba(226, 238, 227, 0.07) !important;
 }
+
+/* 蜂群概览、看板与成员视图的卡片统一走 .o2 的 --o2-card，而它默认取 --sw-card/--card
+   的中性灰 #202420，浮在幽林页面 #0F1A14 上仍是一块灰。这里只重映射插件页 .o2 子树，
+   让卡片贴近侧栏 #112820、描边取侧栏分割线；不动全局 --card，避免其它插件卡片一起变色。 */
+html[data-ag-page-type="plugin"] .pane .o2 {
+  --o2-card: var(--sidebar);
+  --o2-border: var(--sidebar-border);
+}
