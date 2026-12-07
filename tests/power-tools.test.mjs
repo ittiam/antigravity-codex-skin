@@ -203,6 +203,27 @@ test('native fork menu item keeps icon and label in one leading group', () => {
   );
 });
 
+test('response toolbar gets a scroll-to-user button that targets the preceding prompt', () => {
+  assert.match(POWER_SRC, /scrollToUser: '滚动到用户消息'/);
+  assert.match(POWER_SRC, /scrollToUser: 'Scroll to user message'/);
+  assert.match(POWER_SRC, /data-ag-pt-scroll-user/);
+  assert.match(POWER_SRC, /const SCROLL_TOOLTIP_ID = 'ag-pt-scroll-user-tooltip'/);
+  assert.match(POWER_SRC, /function findTooltipRegistrar/);
+  assert.match(POWER_SRC, /button\.setAttribute\('data-tooltip-id', SCROLL_TOOLTIP_ID\)/);
+  assert.match(POWER_SRC, /button\.removeAttribute\('title'\)/);
+  assert.match(POWER_SRC, /\[data-testid="cascade-system-message-toolbar"\]/);
+  assert.match(POWER_SRC, /compareDocumentPosition\(element\) & 4/);
+  assert.match(
+    POWER_SRC,
+    /scrollIntoView\?\.\(\{ behavior: reduceMotion \? 'auto' : 'smooth', block: 'start' \}\)/
+  );
+  assert.match(POWER_SRC, /copyButton\.parentNode\?\.insertBefore\(button, copyButton\.nextSibling\)/);
+  assert.match(
+    POWER_SRC,
+    /scrollToUserButtons: document\.querySelectorAll\('\[data-ag-pt-scroll-user\]'\)\.length/
+  );
+});
+
 test('edit banner and review chip use theme surfaces instead of fixed gray', () => {
   assert.match(CSS_SRC, /\.ag-pt-edit-banner[\s\S]*?background: var\(--ag-composer-card-bg/);
   assert.match(CSS_SRC, /\.ag-pt-edit-banner[\s\S]*?border: 1px solid var\(--ag-seal-chat-border/);

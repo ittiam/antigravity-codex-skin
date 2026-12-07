@@ -25,6 +25,10 @@
     '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="7" cy="5" r="2.2" stroke="currentColor" stroke-width="1.8"/><circle cx="17" cy="5" r="2.2" stroke="currentColor" stroke-width="1.8"/><circle cx="17" cy="19" r="2.2" stroke="currentColor" stroke-width="1.8"/><path d="M7 7.2v3.3a4.5 4.5 0 0 0 4.5 4.5h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M17 7.2v9.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
   const EDIT_SVG =
     '<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M200-200h50.46L660-609.46l-50.46-50.46L200-250.46V-200Zm-60 60v-135.38L667.62-802.77q9.07-8.24 20.04-12.74T710.65-820t23.31 4.27 19.97 13.58l48.85 49.46q9.31 8.69 13.27 20T820-710.07q0 12.07-4.12 23.03T802.77-667L275.38-140H140Zm584.38-510.15-50.23-50.23 50.23 50.23Zm-126.13 75.9-24.79-25.67 50.46 50.46-25.67-24.79Z"/></svg>';
+  const SCROLL_TO_USER_SVG =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="h-4 w-4"><circle cx="9" cy="7.5" r="3.3"/><path d="M3.2 20.2c0-3.2 2.6-5.4 5.8-5.4 1.5 0 2.8.5 3.8 1.3"/><path d="M18.6 20V9.6"/><path d="m15.6 12.6 3-3 3 3"/></svg>';
+  // 宿主 tooltip 通过 React 注册表按 data-tooltip-id 解析文案，原生按钮同样走这条链路。
+  const SCROLL_TOOLTIP_ID = 'ag-pt-scroll-user-tooltip';
 
   const bridge = window.__agForestNativeBridge;
   if (!bridge) return;
@@ -43,6 +47,9 @@
   const branching = new Set();
   const externalSettings = new Map();
   let observer = null;
+  let tooltipRegistrar = null;
+  let tooltipRegistration = null;
+  let tooltipLabel = '';
 
   function isZhLang() {
     try {
@@ -69,6 +76,7 @@
       ? {
           forkResponse: '分支到新聊天',
           forkSession: '分支会话',
+          scrollToUser: '滚动到用户消息',
           editMessage: '编辑消息',
           editTitle: '正在编辑此条消息（发送后将从此处重新生成）',
           editHint: 'Enter 发送，Shift+Enter 换行',
@@ -90,6 +98,7 @@
       : {
           forkResponse: 'Branch to new chat',
           forkSession: 'Fork conversation',
+          scrollToUser: 'Scroll to user message',
           editMessage: 'Edit message',
           editTitle: 'Editing this message (sending regenerates from here)',
           editHint: 'Enter to send, Shift+Enter for a new line',
@@ -244,6 +253,124 @@
       });
       row.appendChild(button);
       response.appendChild(row);
+    }
+  }
+
+  // ------------------------------------------------------- scroll to user message
+
+  // 回答工具栏只属于它前方最近的一条用户消息；按文档顺序取最后一条位于其前面的
+  // user-message，避免依赖宿主内部的轮次 ID 或虚拟列表索引。
+  function precedingUserMessage(element) {
+    // 优先限定在当前轮次容器内，分屏时不会取到另一侧会话的用户消息。
+    const scope =
+      element.closest?.('.scroll-mt-4') ||
+      element.closest?.('[data-testid="conversation-view"]') ||
+      document;
+    let target = null;
+    for (const user of scope.querySelectorAll('[data-testid="user-message"]')) {
+      // 4 即 Node.DOCUMENT_POSITION_FOLLOWING，表示 user 排在 element 之前。
+      if (user.compareDocumentPosition(element) & 4) target = user;
+    }
+    return target;
+  }
+
+  function scrollToUserMessage(element) {
+    const user = precedingUserMessage(element);
+    if (!user) return false;
+    const target = user.closest?.('.scroll-mt-4') || user;
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    target.scrollIntoView?.({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+    return true;
+  }
+
+  // 从原生按钮的 React Fiber 向上找到 tooltip 注册表，注册后 data-tooltip-id
+  // 才能被宿主的全局 Tooltip 层解析；注册表只在根节点，名称随构建变化。
+  function findTooltipRegistrar(anchor) {
+    const fiberKey = Object.keys(anchor || {}).find((key) => key.startsWith('__reactFiber$'));
+    let fiber = fiberKey ? anchor[fiberKey] : null;
+    for (let depth = 0; fiber && depth < 400; depth++, fiber = fiber.return) {
+      const value = fiber.memoizedProps?.value;
+      const register = value && typeof value === 'object' ? value.register : null;
+      if (typeof register === 'function' && register.length === 2 && String(register).includes('.current[')) {
+        return register;
+      }
+    }
+    return null;
+  }
+
+  function registerScrollTooltip(anchor, label) {
+    const register = findTooltipRegistrar(anchor);
+    if (!register) return false;
+    if (register === tooltipRegistrar && label === tooltipLabel && tooltipRegistration) return true;
+    try {
+      tooltipRegistration?.();
+    } catch (e) {}
+    tooltipRegistration = null;
+    tooltipRegistrar = register;
+    tooltipLabel = label;
+    try {
+      tooltipRegistration = register(SCROLL_TOOLTIP_ID, {
+        body: label,
+        place: 'top-start',
+        delayShow: 300,
+        delayHide: 300
+      });
+      return true;
+    } catch (e) {
+      tooltipRegistrar = null;
+      tooltipLabel = '';
+      return false;
+    }
+  }
+
+  function syncScrollTooltip(button, anchor, label) {
+    const registered = registerScrollTooltip(anchor, label);
+    if (registered) {
+      button.removeAttribute('title');
+      if (button.getAttribute('data-tooltip-id') !== SCROLL_TOOLTIP_ID) {
+        button.setAttribute('data-tooltip-id', SCROLL_TOOLTIP_ID);
+      }
+    } else {
+      button.removeAttribute('data-tooltip-id');
+      if (button.getAttribute('title') !== label) button.setAttribute('title', label);
+    }
+    return registered;
+  }
+
+  function ensureScrollToUserButtons() {
+    for (const toolbar of document.querySelectorAll('[data-testid="cascade-system-message-toolbar"]')) {
+      // 只处理带回答反馈按钮的原生工具栏，系统消息行不插入。
+      if (!toolbar.querySelector('button[aria-pressed]')) continue;
+      const copyButton = toolbar.querySelector(
+        'button[data-tooltip-id^="copy-"], button[data-ag-orig-aria-label="Copy"]'
+      );
+      const group = copyButton?.parentElement;
+      if (!group) continue;
+      const label = copy().scrollToUser;
+      const existing = toolbar.querySelector('[data-ag-pt-scroll-user]');
+      if (existing) {
+        if (existing.getAttribute('aria-label') !== label) {
+          existing.setAttribute('aria-label', label);
+        }
+        syncScrollTooltip(existing, copyButton, label);
+        continue;
+      }
+      const button = document.createElement('button');
+      button.type = 'button';
+      // 复用宿主复制按钮的类名，跟随原生图标按钮的尺寸、配色与悬浮反馈。
+      button.className = copyButton.className;
+      button.setAttribute('data-ag-pt-scroll-user', '1');
+      button.setAttribute('data-ag-plugin-ui', '1');
+      button.setAttribute('data-ag-no-i18n', '1');
+      button.setAttribute('aria-label', label);
+      syncScrollTooltip(button, copyButton, label);
+      button.innerHTML = SCROLL_TO_USER_SVG;
+      button.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        scrollToUserMessage(toolbar);
+      });
+      copyButton.parentNode?.insertBefore(button, copyButton.nextSibling);
     }
   }
 
@@ -1075,6 +1202,7 @@
     retryComposerRecoveries();
     reconcilePendingEdit();
     applyPreferences();
+    ensureScrollToUserButtons();
     ensureTerminalFont();
   }
 
@@ -1124,6 +1252,13 @@
     cleanupBranchUi();
     cleanupEditUi();
     cleanupSettings();
+    for (const node of document.querySelectorAll('[data-ag-pt-scroll-user]')) node.remove();
+    try {
+      tooltipRegistration?.();
+    } catch (e) {}
+    tooltipRegistration = null;
+    tooltipRegistrar = null;
+    tooltipLabel = '';
     document.getElementById('ag-pt-toast')?.remove();
     try {
       delete window.__agForestPowerToolsNotify;
@@ -1161,6 +1296,7 @@
       suspendedEdits: suspendedEdits.size,
       composerRecoveries: composerRecoveries.size,
       responseActions: document.querySelectorAll('[data-ag-pt-response-actions]').length,
+      scrollToUserButtons: document.querySelectorAll('[data-ag-pt-scroll-user]').length,
       editButtons: document.querySelectorAll('[data-ag-pt-edit-button]').length
     }),
     set: setPrefs,
