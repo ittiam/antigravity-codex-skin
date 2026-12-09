@@ -20,6 +20,13 @@ import {
   switchWorkspaceBranch,
   clearGitContextCache
 } from './git-context.mjs';
+import { createAccountsStore } from './agy/accounts.mjs';
+import {
+  scheduleRelaunchWithDebugPort,
+  verifyRelaunchStarted,
+  manualLaunchCommand
+} from './agy/launcher.mjs';
+import { isWslEnvironment } from './agy/wsl.mjs';
 
 export const PASTE_FILE_MAX_BYTES = 32 * 1024 * 1024;
 export const PASTE_COLLAPSE_MAX_BYTES = 1024 * 1024;
@@ -643,7 +650,63 @@ function gitWorkspaceSource(payload) {
   return null;
 }
 
-async function handleRpc(request, response, token, dataDir) {
+// 账号 RPC 分发：与 agy-powertools native-host 的 accounts.* 通道一一对应。
+// switch/completeAdd 持互斥锁（切换中的第二次请求直接拒绝），sync/refresh 共用串行队列。
+async function handleAccountsRpc(method, payload, { store, runSwitchExclusive }) {
+  if (method === 'accounts.list') {
+    return await (store.listAsync?.() ?? store.list());
+  }
+  if (method === 'accounts.syncActive') {
+    return await runSwitchExclusive(() =>
+      store.syncActiveAsync?.(payload.snapshot) ?? store.syncActive(payload.snapshot)
+    );
+  }
+  if (method === 'accounts.prepareAdd') {
+    return await runSwitchExclusive(() => store.prepareAdd({ pendingAlias: payload.pendingAlias }), { waitForRelaunch: true });
+  }
+  if (method === 'accounts.completeAdd') {
+    return await runSwitchExclusive(() => store.completeAdd({
+      email: payload.email,
+      prevEmail: payload.prevEmail,
+      prevCredHash: payload.prevCredHash,
+      prevRefreshHash: payload.prevRefreshHash,
+      triggerRelaunch: payload.relaunch !== false
+    }), { switchRequest: true });
+  }
+  if (method === 'accounts.switch') {
+    return await runSwitchExclusive(() => store.switchAccount(payload.accountId, {
+      auto: payload.auto === true,
+      triggerRelaunch: payload.relaunch !== false
+    }), { switchRequest: true });
+  }
+  if (method === 'accounts.rename') {
+    return await runSwitchExclusive(() => store.renameAccount(payload.accountId, payload.alias));
+  }
+  if (method === 'accounts.setNote') {
+    return await runSwitchExclusive(() => store.setAccountNote(payload.accountId, payload.note));
+  }
+  if (method === 'accounts.setDisabled') {
+    return await runSwitchExclusive(() => store.setDisabled(payload.accountId, payload.disabled));
+  }
+  if (method === 'accounts.reorder') {
+    return await runSwitchExclusive(() => store.reorderAccounts(payload.orderedIds));
+  }
+  if (method === 'accounts.refreshCredentials') {
+    return await runSwitchExclusive(() =>
+      store.refreshCredentialsAsync?.({ accountId: payload.accountId || '' })
+      ?? store.refreshCredentials({ accountId: payload.accountId || '' })
+    );
+  }
+  if (method === 'accounts.refreshLocalQuotas') {
+    return await runSwitchExclusive(() => store.refreshLocalQuotas({ accountId: payload.accountId || '' }));
+  }
+  if (method === 'accounts.remove') {
+    return await runSwitchExclusive(() => store.removeAccount(payload.accountId));
+  }
+  throw new Error('不支持的操作');
+}
+
+async function handleRpc(request, response, token, dataDir, accountsCtx = null) {
   if (request.method === 'OPTIONS') {
     response.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
@@ -721,6 +784,9 @@ async function handleRpc(request, response, token, dataDir) {
       };
     } else if (method === 'git.openFolder') {
       result = await openLocalFile(payload.path || payload.uri, { action: 'open' });
+    } else if (method.startsWith('accounts.')) {
+      if (!accountsCtx) throw new Error('账号库不可用');
+      result = await handleAccountsRpc(method, payload, accountsCtx);
     } else {
       throw new Error('不支持的操作');
     }
@@ -737,8 +803,64 @@ export async function startFileBridge({ dataDir, log = () => {} } = {}) {
     'AntigravityForestSkin',
     'data'
   );
+  // 账号切换库（移植自 agy-powertools native-host）：凭据存系统钥匙串，切换走
+  // 延迟重启（先等 Antigravity 退出再由 relaunch-worker 写凭据并拉起）。
+  const platform = process.platform;
+  const env = process.env;
+  const home = os.homedir();
+  const wsl = isWslEnvironment({ platform, env });
+  // repo 根目录：launcher 以它定位 scripts/relaunch-worker.mjs（不能用 launcher 自身的
+  // 默认推导，那是 daemon/agy 的两级父目录）。
+  const pluginDir = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+  let switchRequested = false;
+  let relaunchPendingUntil = 0;
+  let switchTail = Promise.resolve();
+  const switchBusyError = () => new Error('正在切换账号或重启 Antigravity，请稍候');
+  const runSwitchExclusive = (operation, { switchRequest = false, waitForRelaunch = switchRequest } = {}) => {
+    if (switchRequest && switchRequested) return Promise.reject(switchBusyError());
+    if (switchRequest) switchRequested = true;
+    const run = switchTail.then(() => {
+      if (waitForRelaunch && Date.now() < relaunchPendingUntil) throw switchBusyError();
+      return operation();
+    }).finally(() => {
+      if (switchRequest) switchRequested = false;
+    });
+    switchTail = run.catch(() => {});
+    return run;
+  };
+  const runRelaunch = async (opts = {}) => {
+    const scheduled = scheduleRelaunchWithDebugPort({
+      dataDir: resolvedDataDir, home, env, platform, wsl, pluginDir, ...opts
+    });
+    const verified = await verifyRelaunchStarted(scheduled, { dataDir: resolvedDataDir });
+    if (!verified?.scheduled || verified?.manualRestartRequired) {
+      let manualCommand = '';
+      try {
+        manualCommand = manualLaunchCommand({ home, env, platform, wsl })
+          || (verified?.target ? `"${verified.target}" --remote-debugging-port=0` : '');
+      } catch {}
+      return {
+        ...(verified || {}),
+        scheduled: false,
+        confirmed: false,
+        manualRestartRequired: true,
+        reason: verified?.reason || 'relaunch-blocked',
+        manualCommand
+      };
+    }
+    relaunchPendingUntil = Date.now() + 10000;
+    return verified;
+  };
+  let accounts = null;
+  try {
+    accounts = createAccountsStore(resolvedDataDir, { platform, env, home, wsl, relaunch: runRelaunch });
+  } catch (error) {
+    log(`accounts store unavailable: ${error?.message || error}`);
+  }
+  const accountsCtx = accounts ? { store: accounts, runSwitchExclusive } : null;
+
   const server = http.createServer((request, response) => {
-    handleRpc(request, response, token, resolvedDataDir).catch((error) => {
+    handleRpc(request, response, token, resolvedDataDir, accountsCtx).catch((error) => {
       try {
         sendJson(response, 500, { ok: false, error: String(error?.message || error) });
       } catch {}

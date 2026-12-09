@@ -118,3 +118,29 @@ test('file bridge rejects bad tokens and serves token-guarded RPC', async () => 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('file bridge serves accounts RPC backed by the migrated agy store', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-forest-accounts-'));
+  const bridge = await startFileBridge({ dataDir: dir });
+  try {
+    const rpc = (method, extra = {}) => fetch(`http://127.0.0.1:${bridge.port}/rpc`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-ag-forest-token': bridge.token },
+      body: JSON.stringify({ method, ...extra })
+    });
+
+    const list = await (await rpc('accounts.list')).json();
+    assert.equal(typeof list.activeId, 'string');
+    assert.ok(Array.isArray(list.accounts));
+    assert.equal(typeof list.vaultSupported, 'boolean');
+
+    const rename = await (await rpc('accounts.rename', { accountId: 'acct-nope', alias: 'x' })).json();
+    assert.equal(rename.ok, false);
+
+    const remove = await (await rpc('accounts.remove', { accountId: 'acct-nope' })).json();
+    assert.equal(remove.ok, false);
+  } finally {
+    await bridge.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

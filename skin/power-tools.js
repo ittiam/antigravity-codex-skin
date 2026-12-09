@@ -96,6 +96,26 @@
           editSetting: '消息原位编辑',
           editSettingDesc: '直接在被编辑的用户消息下方修改并重新发送',
           userCardAria: '账号与设置',
+          accountsTitle: '账号',
+          accountsOpenSettings: '打开系统设置',
+          accountsAdd: '登录新账号',
+          accountsAddingHint: '请在 Antigravity 中退出当前账号并登录新账号，登录完成后会自动收录',
+          accountsCancelAdd: '取消添加',
+          accountsSwitching: '切换中…',
+          accountsSwitchFailed: '切换账号失败',
+          accountsDisabled: '已停用',
+          accountsDisable: '停用',
+          accountsEnable: '启用',
+          accountsRename: '重命名',
+          accountsRemove: '移除',
+          accountsRemoveConfirm: '移除该账号的凭据备份？',
+          accountsLoadFailed: '未能读取账号列表',
+          accountsNoAccounts: '尚未收录任何账号',
+          accountsRelaunchHint: 'Antigravity 将自动重启',
+          accountsManualRestart: '请手动重启 Antigravity 以完成切换',
+          accountsVaultUnavailable: '账号功能不可用（凭据库初始化失败）',
+          accountsAliasPrompt: '输入账号别名（留空清除）',
+          accountsNoCredential: '无凭据',
           gitSetting: '输入框 Git 分支栏',
           gitSettingDesc: '在输入框上方显示工作区与当前分支，可切换分支',
           gitLocal: '本机',
@@ -138,6 +158,26 @@
           editSetting: 'In-place message editing',
           editSettingDesc: 'Edit a user message directly below it and resend',
           userCardAria: 'Account & settings',
+          accountsTitle: 'Accounts',
+          accountsOpenSettings: 'Open settings',
+          accountsAdd: 'Add account',
+          accountsAddingHint: 'Sign out and sign in with the new account in Antigravity. It will be captured automatically after sign-in',
+          accountsCancelAdd: 'Cancel',
+          accountsSwitching: 'Switching…',
+          accountsSwitchFailed: 'Failed to switch account',
+          accountsDisabled: 'Disabled',
+          accountsDisable: 'Disable',
+          accountsEnable: 'Enable',
+          accountsRename: 'Rename',
+          accountsRemove: 'Remove',
+          accountsRemoveConfirm: "Remove this account's saved credential?",
+          accountsLoadFailed: 'Failed to load accounts',
+          accountsNoAccounts: 'No accounts captured yet',
+          accountsRelaunchHint: 'Antigravity will restart automatically',
+          accountsManualRestart: 'Please restart Antigravity manually to finish switching',
+          accountsVaultUnavailable: 'Accounts unavailable (credential vault failed to start)',
+          accountsAliasPrompt: 'Enter an alias (empty to clear)',
+          accountsNoCredential: 'No credential',
           gitSetting: 'Composer Git branch bar',
           gitSettingDesc: 'Show workspace and current branch above the composer with branch switching',
           gitLocal: 'Local',
@@ -1313,8 +1353,8 @@
   // ------------------------------------------------------------- user card
 
   // 移植 agy-powertools 的账号切换器触发器（AccountSwitcher trigger）的展示部分：
-  // 侧栏底部的系统设置按钮替换为头像 + 名称 + 套餐标签 + 邮箱；点击行为保持为打开
-  // 宿主系统设置。上游的多账号切换与额度图表依赖其凭据库后端，不在本项目范围。
+  // 侧栏底部的系统设置按钮替换为头像 + 名称 + 套餐标签 + 邮箱；点击打开账号面板
+  // （见下方 account switcher 段），本地桥不可用时退回打开宿主系统设置。
   function planFamilyOf(tier) {
     const value = `${tier?.name || ''} ${tier?.id || ''}`;
     if (/ultra/i.test(value)) return 'ultra';
@@ -1419,6 +1459,10 @@
       card.addEventListener('click', (event) => {
         event.preventDefault();
         event.stopPropagation();
+        if (window.__AG_FOREST_FILE_BRIDGE__?.port) {
+          toggleAccountsPopover(card);
+          return;
+        }
         document.querySelector('[data-testid="settings-button"]')?.click();
       });
       row.prepend(card);
@@ -1432,6 +1476,382 @@
       row.removeAttribute('data-ag-pt-user-host');
       row.querySelector('[data-ag-pt-user-card]')?.remove();
     }
+  }
+
+  // ------------------------------------------------------------- account switcher
+
+  // 上游 agy-powertools AccountSwitcher 的纯 DOM 版本。账号库与凭据备份在皮肤
+  // daemon（daemon/agy/*，自 agy-powertools 移植），经由 file-bridge 的 accounts.*
+  // RPC 访问；切换采用其延迟重启机制：等 Antigravity 退出后由 relaunch-worker
+  // 写入目标凭据再拉起。弹层样式复用 git popover 的 .ag-pt-git-* 类。
+  const PENDING_ADD_KEY = 'ag-pt-pending-account-add';
+  // 用户点了“登录新账号”后，需等其手动完成退出+登录；跨重启保留 2 小时后作废。
+  const PENDING_ADD_TTL_MS = 2 * 60 * 60 * 1000;
+  const ACCOUNT_SYNC_TTL_MS = 12000;
+
+  let accountsSnapshot = null;
+  let accountsFetchedAt = 0;
+  let accountsLoading = false;
+  let accountsError = '';
+  let accountsBusy = '';
+  let accountsExpandedId = '';
+  let accountsPopover = null;
+  let accountsTrigger = null;
+
+  // 与 gitRpc 同一通道（file-bridge /rpc），仅超时更长（切换含等进程退出）。
+  function accountsRpc(method, extra = {}) {
+    return gitRpc(method, extra, 30000);
+  }
+
+  function readPendingAdd() {
+    try {
+      const value = JSON.parse(window.localStorage.getItem(PENDING_ADD_KEY) || 'null');
+      return value && typeof value === 'object' ? value : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function writePendingAdd(value) {
+    try {
+      if (value) window.localStorage.setItem(PENDING_ADD_KEY, JSON.stringify(value));
+      else window.localStorage.removeItem(PENDING_ADD_KEY);
+    } catch (e) {}
+  }
+
+  function buildAccountSnapshot(user) {
+    return {
+      email: user?.email || '',
+      name: user?.name || '',
+      avatarUrl: user?.avatarUrl || '',
+      tier: user?.tier || null,
+      groups: null,
+      availableModels: null
+    };
+  }
+
+  function refreshAccounts() {
+    accountsLoading = true;
+    return accountsRpc('accounts.list')
+      .then((res) => {
+        if (res && res.ok !== false) {
+          accountsSnapshot = res;
+          accountsFetchedAt = Date.now();
+          accountsError = '';
+        }
+      })
+      .catch((e) => {
+        accountsError = e?.message || copy().accountsLoadFailed;
+      })
+      .finally(() => {
+        accountsLoading = false;
+        if (accountsPopover?.isConnected) renderAccountsBody();
+      });
+  }
+
+  // 每次同步把页面上的当前登录态上报给 daemon：daemon 以真实钥匙串凭据为准，
+  // 登记/更新账号并检测切换回执。存在 pending-add 时，检测到登录邮箱变化即自动
+  // 调 completeAdd 收录新账号（对应 agy 的“登录新账号”流程）。
+  function maybeSyncAccounts() {
+    if (disposed || !window.__AG_FOREST_FILE_BRIDGE__?.port) return Promise.resolve();
+    const user = bridge.getUserStatus?.();
+    if (!user?.email) return Promise.resolve();
+    const pending = readPendingAdd();
+    if (pending && Date.now() - (pending.at || 0) > PENDING_ADD_TTL_MS) writePendingAdd(null);
+    if (accountsLoading || (!pending && Date.now() - accountsFetchedAt < ACCOUNT_SYNC_TTL_MS)) {
+      return Promise.resolve();
+    }
+    accountsLoading = true;
+    let chain = accountsRpc('accounts.syncActive', { snapshot: buildAccountSnapshot(user) })
+      .then((res) => {
+        if (res && res.ok !== false) {
+          accountsSnapshot = res;
+          accountsFetchedAt = Date.now();
+          accountsError = '';
+        }
+      })
+      .catch(() => {});
+    if (pending?.prevEmail && user.email && String(pending.prevEmail).toLowerCase() !== String(user.email).toLowerCase()) {
+      chain = chain.then(() => accountsRpc('accounts.completeAdd', {
+        email: user.email,
+        prevEmail: pending.prevEmail,
+        prevCredHash: pending.prevCredHash || '',
+        prevRefreshHash: pending.prevRefreshHash || ''
+      }).then((res) => {
+        if (res && res.ok !== false) writePendingAdd(null);
+      }).catch(() => {}));
+    }
+    return chain.finally(() => {
+      accountsLoading = false;
+      if (accountsPopover?.isConnected) renderAccountsBody();
+    });
+  }
+
+  async function startAddAccount() {
+    const t = copy();
+    const user = bridge.getUserStatus?.();
+    if (!user?.email) {
+      showToast(t.accountsLoadFailed);
+      return;
+    }
+    try {
+      const res = await accountsRpc('accounts.prepareAdd', {});
+      if (res && res.ok !== false) {
+        writePendingAdd({
+          prevEmail: user.email,
+          prevCredHash: res.prevCredHash || '',
+          prevRefreshHash: res.prevRefreshHash || '',
+          at: Date.now()
+        });
+        if (accountsPopover?.isConnected) renderAccountsBody();
+      }
+    } catch (e) {
+      showToast(e?.message || t.accountsSwitchFailed);
+    }
+  }
+
+  async function switchAccount(account) {
+    if (accountsBusy) return;
+    if (account.id === accountsSnapshot?.activeId) {
+      closeAccountsPopover();
+      return;
+    }
+    const t = copy();
+    accountsBusy = account.id;
+    renderAccountsBody();
+    try {
+      const res = await accountsRpc('accounts.switch', { accountId: account.id });
+      if (res && res.ok !== false) {
+        closeAccountsPopover();
+        showToast(res?.manualRestartRequired ? t.accountsManualRestart : t.accountsRelaunchHint, 'ok');
+      }
+    } catch (e) {
+      showToast(e?.message || t.accountsSwitchFailed);
+      accountsBusy = '';
+      renderAccountsBody();
+    } finally {
+      if (accountsBusy === account.id) accountsBusy = '';
+    }
+  }
+
+  async function patchAccount(method, extra = {}) {
+    if (accountsBusy) return;
+    accountsBusy = method;
+    try {
+      await accountsRpc(method, extra);
+      await refreshAccounts();
+    } catch (e) {
+      showToast(e?.message || copy().accountsSwitchFailed);
+    } finally {
+      if (accountsBusy === method) accountsBusy = '';
+    }
+  }
+
+  function accountsActionsRow(account, isActive) {
+    const t = copy();
+    const row = document.createElement('div');
+    row.className = 'ag-pt-acct-actions';
+    const rename = document.createElement('button');
+    rename.type = 'button';
+    rename.className = 'ag-pt-acct-action';
+    rename.textContent = t.accountsRename;
+    rename.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const alias = window.prompt(t.accountsAliasPrompt, account.alias || '');
+      if (alias === null) return;
+      void patchAccount('accounts.rename', { accountId: account.id, alias: alias.trim() });
+    });
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'ag-pt-acct-action';
+    toggle.textContent = account.disabled ? t.accountsEnable : t.accountsDisable;
+    toggle.addEventListener('click', (event) => {
+      event.stopPropagation();
+      void patchAccount('accounts.setDisabled', { accountId: account.id, disabled: !account.disabled });
+    });
+    row.append(rename, toggle);
+    if (!isActive) {
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'ag-pt-acct-action';
+      remove.setAttribute('data-tone', 'error');
+      remove.textContent = t.accountsRemove;
+      remove.addEventListener('click', (event) => {
+        event.stopPropagation();
+        if (!window.confirm(t.accountsRemoveConfirm)) return;
+        void patchAccount('accounts.remove', { accountId: account.id });
+      });
+      row.appendChild(remove);
+    }
+    return row;
+  }
+
+  function renderAccountsBody() {
+    const body = accountsPopover?.querySelector('[data-ag-pt-acct-list]');
+    if (!body) return;
+    const t = copy();
+    const accounts = Array.isArray(accountsSnapshot?.accounts) ? accountsSnapshot.accounts : [];
+    const activeId = accountsSnapshot?.activeId || '';
+    body.innerHTML = '';
+    if (accountsError) {
+      const notice = document.createElement('div');
+      notice.className = 'ag-pt-git-pop-notice';
+      notice.setAttribute('data-tone', 'error');
+      notice.setAttribute('role', 'alert');
+      notice.textContent = accountsError;
+      body.appendChild(notice);
+    }
+    if (accountsLoading && !accountsSnapshot) {
+      const empty = document.createElement('div');
+      empty.className = 'ag-pt-git-pop-empty';
+      empty.textContent = t.gitLoading;
+      body.appendChild(empty);
+      return;
+    }
+    if (!accountsLoading && !accounts.length) {
+      const empty = document.createElement('div');
+      empty.className = 'ag-pt-git-pop-empty';
+      empty.textContent = t.accountsNoAccounts;
+      body.appendChild(empty);
+      return;
+    }
+    for (const account of accounts) {
+      const isActive = account.id === activeId;
+      const busy = accountsBusy === account.id;
+      const wrap = document.createElement('div');
+      wrap.setAttribute('data-account-id', account.id);
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'ag-pt-git-branch-row';
+      row.setAttribute('data-current', isActive ? 'true' : 'false');
+      row.disabled = Boolean(accountsBusy);
+      const initial = (account.alias || account.name || account.email || 'A').trim().slice(0, 1).toUpperCase() || 'A';
+      const label = account.alias || account.name || account.email || account.id;
+      row.innerHTML =
+        `<span class="ag-pt-acct-avatar"${account.avatarUrl ? `><img src="${escapeHtml(account.avatarUrl)}" alt=""></span>` : `>${escapeHtml(initial)}</span>`}` +
+        `<span class="ag-pt-git-branch-main"><span class="ag-pt-git-branch-title">${escapeHtml(label)}</span>` +
+        `<span class="ag-pt-git-branch-sub">${escapeHtml(account.alias ? account.email : '')}</span></span>` +
+        (account.disabled ? `<span class="ag-pt-git-tag">${escapeHtml(t.accountsDisabled)}</span>`
+          : !account.hasCredential ? `<span class="ag-pt-git-tag">${escapeHtml(t.accountsNoCredential)}</span>` : '') +
+        (busy ? `<span class="ag-pt-git-branch-right ag-pt-git-branch-busy">${escapeHtml(t.accountsSwitching)}</span>`
+          : isActive ? `<span class="ag-pt-git-branch-right">${GIT_CHECK_SVG}</span>` : '');
+      row.title = account.email;
+      row.addEventListener('click', () => {
+        if (isActive) {
+          closeAccountsPopover();
+          return;
+        }
+        void switchAccount(account);
+      });
+      wrap.appendChild(row);
+      const actions = document.createElement('span');
+      actions.className = 'ag-pt-acct-more';
+      actions.setAttribute('role', 'button');
+      actions.setAttribute('aria-label', t.accountsTitle);
+      actions.textContent = '⋯';
+      actions.addEventListener('click', (event) => {
+        event.stopPropagation();
+        accountsExpandedId = accountsExpandedId === account.id ? '' : account.id;
+        renderAccountsBody();
+      });
+      row.appendChild(actions);
+      if (accountsExpandedId === account.id) wrap.appendChild(accountsActionsRow(account, isActive));
+      body.appendChild(wrap);
+    }
+  }
+
+  function toggleAccountsPopover(card) {
+    if (accountsPopover) {
+      closeAccountsPopover();
+      return;
+    }
+    openAccountsPopover(card);
+  }
+
+  function closeAccountsPopover() {
+    accountsPopover?.remove();
+    accountsPopover = null;
+    accountsTrigger = null;
+    accountsExpandedId = '';
+    document.removeEventListener('pointerdown', onAccountsOutside, true);
+    document.removeEventListener('scroll', onAccountsScroll, true);
+  }
+
+  function onAccountsOutside(event) {
+    if (!accountsPopover) return;
+    if (accountsPopover.contains(event.target) || accountsTrigger?.contains(event.target)) return;
+    closeAccountsPopover();
+  }
+
+  function onAccountsScroll() {
+    closeAccountsPopover();
+  }
+
+  function openAccountsPopover(card) {
+    closeAccountsPopover();
+    const t = copy();
+    accountsTrigger = card;
+    accountsError = '';
+    accountsPopover = document.createElement('div');
+    accountsPopover.className = 'ag-pt-git-pop agy-overlay surface-glass bg-card text-foreground';
+    accountsPopover.setAttribute('data-ag-pt-acct-popover', '1');
+    accountsPopover.setAttribute('role', 'dialog');
+    accountsPopover.setAttribute('aria-label', t.accountsTitle);
+    accountsPopover.setAttribute('data-ag-plugin-ui', '1');
+    accountsPopover.setAttribute('data-ag-no-i18n', '1');
+    const rect = card?.getBoundingClientRect?.();
+    if (rect) {
+      accountsPopover.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 352))}px`;
+      accountsPopover.style.bottom = `${Math.max(8, window.innerHeight - rect.top + 6)}px`;
+    }
+    const header = document.createElement('div');
+    header.className = 'ag-pt-acct-head';
+    header.textContent = t.accountsTitle;
+    accountsPopover.appendChild(header);
+    const pending = readPendingAdd();
+    if (pending) {
+      const hint = document.createElement('div');
+      hint.className = 'ag-pt-acct-hint';
+      hint.textContent = t.accountsAddingHint;
+      accountsPopover.appendChild(hint);
+    }
+    const body = document.createElement('div');
+    body.className = 'ag-pt-git-pop-body';
+    body.setAttribute('data-ag-pt-acct-list', '1');
+    accountsPopover.appendChild(body);
+    const footer = document.createElement('div');
+    footer.className = 'ag-pt-acct-footer';
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'ag-pt-acct-footer-btn';
+    add.textContent = pending ? t.accountsCancelAdd : t.accountsAdd;
+    add.addEventListener('click', () => {
+      if (pending) {
+        writePendingAdd(null);
+        if (accountsPopover?.isConnected) renderAccountsBody();
+        return;
+      }
+      void startAddAccount();
+    });
+    const settings = document.createElement('button');
+    settings.type = 'button';
+    settings.className = 'ag-pt-acct-footer-btn';
+    settings.textContent = t.accountsOpenSettings;
+    settings.addEventListener('click', () => {
+      closeAccountsPopover();
+      document.querySelector('[data-testid="settings-button"]')?.click();
+    });
+    footer.append(add, settings);
+    accountsPopover.appendChild(footer);
+    document.body.appendChild(accountsPopover);
+    if (!accountsSnapshot && !accountsLoading) void refreshAccounts();
+    else renderAccountsBody();
+    document.addEventListener('pointerdown', onAccountsOutside, true);
+    document.addEventListener('scroll', onAccountsScroll, true);
+  }
+
+  function cleanupAccounts() {
+    closeAccountsPopover();
   }
 
   // ------------------------------------------------------------- composer git bar
@@ -2013,6 +2433,7 @@
     ensureScrollToUserButtons();
     ensureTerminalFont();
     ensureUserCard();
+    maybeSyncAccounts();
   }
 
   function scheduleEnhance() {
@@ -2063,6 +2484,7 @@
     cleanupEditUi();
     cleanupSettings();
     cleanupUserCard();
+    cleanupAccounts();
     cleanupGitBar();
     for (const node of document.querySelectorAll('[data-ag-pt-scroll-user]')) node.remove();
     try {

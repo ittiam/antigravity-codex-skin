@@ -497,3 +497,13 @@ test('edit busy detection follows host status and terminal reasons', () => {
     env.restore();
   }
 });
+
+test('account switcher wires user card to daemon accounts RPC', () => {
+  assert.match(POWER_SRC, /toggleAccountsPopover/);
+  assert.match(POWER_SRC, /accounts\.syncActive/);
+  assert.match(POWER_SRC, /accounts\.prepareAdd/);
+  assert.match(POWER_SRC, /accounts\.completeAdd/);
+  assert.match(POWER_SRC, /PENDING_ADD_KEY/);
+  assert.match(CSS_SRC, /\.ag-pt-acct-avatar/);
+  assert.match(CSS_SRC, /\.ag-pt-acct-footer/);
+});
