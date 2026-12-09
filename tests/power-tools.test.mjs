@@ -467,12 +467,12 @@ test('preferences default on, persist independently and honor explicit false', (
   const env = loadPowerTools();
   const { api } = env;
   try {
-    assert.deepEqual(api.getPrefs(), { branch: true, edit: true });
+    assert.deepEqual(api.getPrefs(), { branch: true, edit: true, gitBar: true });
     api.setPrefs({ edit: false });
-    assert.deepEqual(api.getPrefs(), { branch: true, edit: false });
+    assert.deepEqual(api.getPrefs(), { branch: true, edit: false, gitBar: true });
     const saved = JSON.parse([...env.storage.values()][0]);
-    assert.deepEqual(saved, { branch: true, edit: false });
-    assert.deepEqual(api.normalizePrefs({ branch: 0, edit: 'yes' }), { branch: false, edit: true });
+    assert.deepEqual(saved, { branch: true, edit: false, gitBar: true });
+    assert.deepEqual(api.normalizePrefs({ branch: 0, edit: 'yes' }), { branch: false, edit: true, gitBar: true });
   } finally {
     env.restore();
   }

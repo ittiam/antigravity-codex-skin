@@ -1,0 +1,127 @@
+TAP version 13
+# Subtest: commander css 与注入清单接线
+ok 1 - commander css 与注入清单接线
+  ---
+  duration_ms: 3.2064
+  type: 'test'
+  ...
+# Subtest: 徽标与启动按钮：待审批计数
+ok 2 - 徽标与启动按钮：待审批计数
+  ---
+  duration_ms: 8.0808
+  type: 'test'
+  ...
+# Subtest: 面板渲染 header / tabs / workers 分区
+ok 3 - 面板渲染 header / tabs / workers 分区
+  ---
+  duration_ms: 21.2496
+  type: 'test'
+  ...
+# Subtest: 任务详情 details 结构（summary + pre 正文）
+ok 4 - 任务详情 details 结构（summary + pre 正文）
+  ---
+  duration_ms: 7.8221
+  type: 'test'
+  ...
+# Subtest: 审批 allow / deny 与幂等提示
+ok 5 - 审批 allow / deny 与幂等提示
+  ---
+  duration_ms: 112.8213
+  type: 'test'
+  ...
+# Subtest: 审批幂等错误信息提示
+ok 6 - 审批幂等错误信息提示
+  ---
+  duration_ms: 27.3833
+  type: 'test'
+  ...
+# Subtest: task.cancel 触发 RPC
+ok 7 - task.cancel 触发 RPC
+  ---
+  duration_ms: 16.037
+  type: 'test'
+  ...
+# Subtest: task.diff 打开弹窗并展示内容与截断提示
+ok 8 - task.diff 打开弹窗并展示内容与截断提示
+  ---
+  duration_ms: 30.3309
+  type: 'test'
+  ...
+# Subtest: merge 按 strategy 调用并提示冲突
+ok 9 - merge 按 strategy 调用并提示冲突
+  ---
+  duration_ms: 18.0124
+  type: 'test'
+  ...
+# Subtest: discard 有 confirm 拦截
+ok 10 - discard 有 confirm 拦截
+  ---
+  duration_ms: 40.0527
+  type: 'test'
+  ...
+# Subtest: discard 确认后调用并提示成功
+ok 11 - discard 确认后调用并提示成功
+  ---
+  duration_ms: 31.3242
+  type: 'test'
+  ...
+# Subtest: 权限切换走 permissions.settings 并刷新 UI
+ok 12 - 权限切换走 permissions.settings 并刷新 UI
+  ---
+  duration_ms: 18.3605
+  type: 'test'
+  ...
+# Subtest: 设置分区渲染路由与 agent 管理
+ok 13 - 设置分区渲染路由与 agent 管理
+  ---
+  duration_ms: 13.2913
+  type: 'test'
+  ...
+# Subtest: Agent 表单打开、编辑、保存与删除（preset 填充 + 参数模板）
+ok 14 - Agent 表单打开、编辑、保存与删除（preset 填充 + 参数模板）
+  ---
+  duration_ms: 30.5201
+  type: 'test'
+  ...
+# Subtest: agent save 表单校验（必填缺失时提示不发送）
+ok 15 - agent save 表单校验（必填缺失时提示不发送）
+  ---
+  duration_ms: 58.6641
+  type: 'test'
+  ...
+# Subtest: 派发表单 dispatch-submit 流程与校验
+ok 16 - 派发表单 dispatch-submit 流程与校验
+  ---
+  duration_ms: 9.2373
+  type: 'test'
+  ...
+# Subtest: RPC 失败错误 toast
+ok 17 - RPC 失败错误 toast
+  ---
+  duration_ms: 23.7137
+  type: 'test'
+  ...
+# Subtest: 轮询 task.status 更新徽标（面板收起时）
+ok 18 - 轮询 task.status 更新徽标（面板收起时）
+  ---
+  duration_ms: 1.6048
+  type: 'test'
+  ...
+# Subtest: RPC 错误时错误 toast 通道
+ok 19 - RPC 错误时错误 toast 通道
+  ---
+  duration_ms: 33.1211
+  type: 'test'
+  ...
+# Subtest: 纯函数：escapeHtml / statusBadgeClass / toFileUri / formatDuration
+ok 20 - 纯函数：escapeHtml / statusBadgeClass / toFileUri / formatDuration
+  ---
+  duration_ms: 0.976
+  type: 'test'
+  ...
+# Subtest: teardown 清理 launcher / panel / modal / 定时器
+ok 21 - teardown 清理 launcher / panel / modal / 定时器
+  ---
+  duration_ms: 25.5107
+  type: 'test'
+  ...

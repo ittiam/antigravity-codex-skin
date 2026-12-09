@@ -120,6 +120,7 @@ test('input preferences default on, persist independently and honor explicit fal
   const env = loadInputTools();
   try {
     assert.deepEqual(env.api.getPrefs(), {
+      defaultOpenApp: 'default',
       paste: true,
       oversizedDrop: true,
       folderDrop: true,
@@ -128,6 +129,7 @@ test('input preferences default on, persist independently and honor explicit fal
     });
     env.api.setPrefs({ paste: false, sshPaste: false });
     assert.deepEqual(env.api.getPrefs(), {
+      defaultOpenApp: 'default',
       paste: false,
       oversizedDrop: true,
       folderDrop: true,
@@ -135,6 +137,7 @@ test('input preferences default on, persist independently and honor explicit fal
       sshPaste: false
     });
     assert.deepEqual(JSON.parse([...env.storage.values()][0]), {
+      defaultOpenApp: 'default',
       paste: false,
       oversizedDrop: true,
       folderDrop: true,
@@ -142,6 +145,7 @@ test('input preferences default on, persist independently and honor explicit fal
       sshPaste: false
     });
     assert.deepEqual(env.api.normalizePrefs({ paste: 0, oversizedDrop: 'yes' }), {
+      defaultOpenApp: 'default',
       paste: false,
       oversizedDrop: true,
       folderDrop: true,

@@ -11,9 +11,9 @@
 
   const win = typeof window !== 'undefined' ? window : globalThis;
   const doc = typeof document !== 'undefined' ? document : null;
-  const NATIVE_SYMBOLS = ['HU', 'IJ', 'LN', 'YF', 'I', 'Wb'];
   let symbolCache = null;
   let symbolCheckedAt = 0;
+  let symbolTtl = 0;
 
   function callable(value) {
     try {
@@ -43,13 +43,40 @@
     return [...new Map(matches.map((entry) => [entry.callable, entry])).values()];
   }
 
+  // 2.39.0+ 的宿主把符号收进 Closure-IIFE，daemon 经 CDP 把闭包作用域导出到
+  // __agyScopeExports（上游同名的还有 __agyScopeOriginals）；解析时 bag 优先于
+  // globalThis，同名以 bag 为准。
+  function collectEntries() {
+    const entries = [];
+    const seen = new Set();
+    for (const bag of [win.__agyScopeExports, win.__agyScopeOriginals]) {
+      if (!bag || typeof bag !== 'object') continue;
+      for (const name of Object.keys(bag)) {
+        if (seen.has(name)) continue;
+        seen.add(name);
+        entries.push({ name, value: bag[name] });
+      }
+    }
+    for (const [name, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(globalThis))) {
+      if (!('value' in descriptor) || seen.has(name)) continue;
+      seen.add(name);
+      entries.push({ name, value: descriptor.value });
+    }
+    return entries;
+  }
+
+  function bagReady() {
+    for (const bag of [win.__agyScopeExports, win.__agyScopeOriginals]) {
+      if (bag && typeof bag === 'object' && Object.keys(bag).length) return true;
+    }
+    return false;
+  }
+
   // Resolving walks every exported global (about 13k functions on 2.37.0) once.
   // Keep the result for the page lifetime; a host upgrade reloads the page.
   function resolveSymbols({ refresh = false } = {}) {
-    if (!refresh && symbolCache && Date.now() - symbolCheckedAt < 60000) return symbolCache;
-    const entries = Object.entries(Object.getOwnPropertyDescriptors(globalThis))
-      .filter(([, descriptor]) => 'value' in descriptor)
-      .map(([name, descriptor]) => ({ name, value: descriptor.value }));
+    if (!refresh && symbolCache && Date.now() - symbolCheckedAt < symbolTtl) return symbolCache;
+    const entries = collectEntries();
     const functions = entries
       .filter((entry) => entry.name !== 'resolveSymbols')
       .map((entry) => ({ ...entry, callable: callable(entry.value), source: functionSource(entry.value) }))
@@ -116,6 +143,7 @@
         source.includes('fileAccessPolicy:') &&
         source.length < 400
     );
+    // bag 与 globalThis 可能以不同名字持有同一 schema 对象，先按值去重再判定唯一性。
     const schema = (property) => {
       const found = entries.filter((entry) => {
         try {
@@ -128,7 +156,8 @@
           return false;
         }
       });
-      return found.length === 1 ? found[0].value : null;
+      const unique = [...new Map(found.map((entry) => [entry.value, entry])).values()];
+      return unique.length === 1 ? unique[0].value : null;
     };
     const annotations = schema('ConversationAnnotationsSchema');
     const cascade = schema('CascadeConfigSchema');
@@ -136,6 +165,9 @@
     if (cascade) result.I = cascade;
     symbolCache = result;
     symbolCheckedAt = Date.now();
+    // 闭包导出未就绪时空结果可能只是时机问题，只短缓存 5s 等下一次解析；
+    // 导出就绪后结果稳定，恢复 60s 缓存。
+    symbolTtl = bagReady() ? 60000 : 5000;
     return result;
   }
 
@@ -254,6 +286,122 @@
         (typeof value?.getState === 'function' && typeof value?.subscribe === 'function')
     );
     return holder?.store || holder || null;
+  }
+
+  // userStatus（邮箱/头像/套餐）挂在 #root 深处的全局 context 上，侧栏按钮向上走
+  // 不到，必须从容器 fiber 向下遍历；结果与登录态相关，只短缓存。
+  const USER_STATUS_TTL_MS = 10000;
+  let userStatusCache = null;
+  let userStatusCheckedAt = 0;
+
+  function hydrateUserStatus(status) {
+    if (!status || typeof status !== 'object') return null;
+    const tier =
+      status.userTier && typeof status.userTier === 'object'
+        ? {
+            id: typeof status.userTier.id === 'string' ? status.userTier.id : '',
+            name: typeof status.userTier.name === 'string' ? status.userTier.name : ''
+          }
+        : null;
+    const user = {
+      email: typeof status.email === 'string' ? status.email : '',
+      name: typeof status.name === 'string' ? status.name : '',
+      avatarUrl: typeof status.profilePictureUrl === 'string' ? status.profilePictureUrl : '',
+      tier
+    };
+    if (!user.email && !user.name) return null;
+    return user;
+  }
+
+  function getUserStatus() {
+    const now = Date.now();
+    if (userStatusCache !== null && now - userStatusCheckedAt < USER_STATUS_TTL_MS) return userStatusCache;
+    userStatusCheckedAt = now;
+    let found = null;
+    try {
+      const root = doc?.getElementById?.('root');
+      const key = root && Object.keys(root).find((name) => name.startsWith('__reactContainer$') || name.startsWith('__reactFiber$'));
+      let start = key ? root[key] : null;
+      if (start?.current) start = start.current;
+      if (start) {
+        // 深度优先，child 先出栈，尽快触达根附近的深层 context。
+        const stack = [start];
+        const seen = new Set();
+        for (let guard = 0; stack.length && guard < 1500 && !found; guard += 1) {
+          const node = stack.pop();
+          if (!node || seen.has(node)) continue;
+          seen.add(node);
+          if (node.tag === 10 && node.memoizedProps?.value?.userStatus !== undefined) {
+            found = hydrateUserStatus(node.memoizedProps.value.userStatus);
+            if (found) break;
+          }
+          for (let context = node.dependencies?.firstContext; context; context = context.next) {
+            if (context.memoizedValue?.userStatus !== undefined) {
+              found = hydrateUserStatus(context.memoizedValue.userStatus);
+              if (found) break;
+            }
+          }
+          if (node.child) stack.push(node.child);
+          if (node.sibling) stack.push(node.sibling);
+        }
+      }
+    } catch (e) {}
+    userStatusCache = found;
+    return found;
+  }
+
+  // workspaceInfo（homeDir/homeDirUri/workspaceUris）与 userStatus 同样挂在
+  // #root 深处的 context 上，跟随当前活跃会话；切换会话时 React 重渲染，
+  // 触发 MutationObserver 后重读即可拿到新会话的工作区。
+  const WORKSPACE_INFO_TTL_MS = 10000;
+  let workspaceInfoCache = null;
+  let workspaceInfoCheckedAt = 0;
+
+  function hydrateWorkspaceInfo(info) {
+    if (!info || typeof info !== 'object') return null;
+    const uris = Array.isArray(info.workspaceUris)
+      ? info.workspaceUris.filter((uri) => typeof uri === 'string' && uri.trim())
+      : [];
+    const homeDirUri = typeof info.homeDirUri === 'string' ? info.homeDirUri : '';
+    if (!uris.length && !homeDirUri) return null;
+    return { homeDirUri, workspaceUris: uris };
+  }
+
+  function getWorkspaceInfo() {
+    const now = Date.now();
+    if (workspaceInfoCache !== null && now - workspaceInfoCheckedAt < WORKSPACE_INFO_TTL_MS) return workspaceInfoCache;
+    workspaceInfoCheckedAt = now;
+    let found = null;
+    try {
+      const root = doc?.getElementById?.('root');
+      const key = root && Object.keys(root).find((name) => name.startsWith('__reactContainer$') || name.startsWith('__reactFiber$'));
+      let start = key ? root[key] : null;
+      if (start?.current) start = start.current;
+      if (start) {
+        const stack = [start];
+        const seen = new Set();
+        // 实测 workspaceInfo context 在 #root 树的 ~3100 节点深处，1500 深度必 miss。
+        for (let guard = 0; stack.length && guard < 8000 && !found; guard += 1) {
+          const node = stack.pop();
+          if (!node || seen.has(node)) continue;
+          seen.add(node);
+          if (node.tag === 10 && node.memoizedProps?.value?.workspaceInfo !== undefined) {
+            found = hydrateWorkspaceInfo(node.memoizedProps.value.workspaceInfo);
+            if (found) break;
+          }
+          for (let context = node.dependencies?.firstContext; context; context = context.next) {
+            if (context.memoizedValue?.workspaceInfo !== undefined) {
+              found = hydrateWorkspaceInfo(context.memoizedValue.workspaceInfo);
+              if (found) break;
+            }
+          }
+          if (node.child) stack.push(node.child);
+          if (node.sibling) stack.push(node.sibling);
+        }
+      }
+    } catch (e) {}
+    workspaceInfoCache = found;
+    return found;
   }
 
   // 宿主的状态枚举：2=运行中，3=停止中，4=等待中，9=步骤等待用户/工具。
@@ -1221,6 +1369,8 @@
     getService,
     getRouter,
     getStore,
+    getUserStatus,
+    getWorkspaceInfo,
     getComposer,
     isMessageEditBusy,
     inspectChildStatus,

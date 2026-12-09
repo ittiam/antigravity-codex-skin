@@ -21,7 +21,8 @@
     oversizedDrop: true,
     folderDrop: true,
     fileMenu: true,
-    sshPaste: true
+    sshPaste: true,
+    defaultOpenApp: 'default'
   };
   const PASTE_THRESHOLD = 2000;
   const PASTE_COLLAPSE_MAX_BYTES = 1024 * 1024;
@@ -62,6 +63,14 @@
   let settingsUnregister = [];
   let settingsRegistered = false;
   let fileSubmenuTimer = null;
+  let treeOpenButton = null;
+  let treeTargetEntry = null;
+  let treeObserver = null;
+  let viewerOpenHost = null;
+  let hostX = -1;
+  let hostY = -1;
+  let viewerOpenDisabled = false;
+  let ensureRuns = [];
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
   const signal = controller?.signal;
 
@@ -125,7 +134,17 @@
           bridgeUnavailable: '文件桥未就绪，请确认皮肤 daemon 正在运行',
           defaultApp: '默认应用',
           fileExplorer: '文件资源管理器',
-          terminal: '终端'
+          terminal: '终端',
+          gitBash: 'Git Bash',
+          wsl: 'WSL',
+          defaultOpenSetting: '默认文件打开方式',
+          defaultOpenSettingDesc: '“打开方式”和侧栏“打开”默认使用的应用',
+          openButtonLabel: '打开',
+          openButtonAria: '打开文件菜单',
+          openNoTarget: '请先选中或悬停一个文件',
+          saveAs: '另存为…',
+          savedAs: '已另存为 {path}',
+          saveAsFailed: '另存失败'
         }
       : {
           pasteSetting: 'Collapse long pastes',
@@ -168,7 +187,17 @@
           bridgeUnavailable: 'File bridge unavailable. Check that the skin daemon is running',
           defaultApp: 'Default app',
           fileExplorer: 'File Explorer',
-          terminal: 'Terminal'
+          terminal: 'Terminal',
+          gitBash: 'Git Bash',
+          wsl: 'WSL',
+          defaultOpenSetting: 'Default file open destination',
+          defaultOpenSettingDesc: 'Default app used by “Open with” and the sidebar open button',
+          openButtonLabel: 'Open',
+          openButtonAria: 'Open file menu',
+          openNoTarget: 'Select or hover a file first',
+          saveAs: 'Save as…',
+          savedAs: 'Saved as {path}',
+          saveAsFailed: 'Failed to save'
         };
   }
 
@@ -176,8 +205,14 @@
     const source = value && typeof value === 'object' ? value : {};
     const result = {};
     for (const key of Object.keys(DEFAULT_PREFS)) {
+      if (key === 'defaultOpenApp') continue;
       result[key] = source[key] === undefined ? DEFAULT_PREFS[key] : Boolean(source[key]);
     }
+    // defaultOpenApp 是应用 id 字符串而非开关，缺失或非法时回退到系统默认应用
+    result.defaultOpenApp =
+      typeof source.defaultOpenApp === 'string' && source.defaultOpenApp
+        ? source.defaultOpenApp
+        : DEFAULT_PREFS.defaultOpenApp;
     return result;
   }
 
@@ -915,7 +950,8 @@
       open: '<path d="M14 4h6v6M20 4l-9 9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/>',
       folder: '<path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 19 18H5a1.5 1.5 0 0 1-1.5-1.5v-9Z" stroke="currentColor" stroke-width="1.7" fill="none"/>',
       copy: '<rect x="8" y="8" width="11" height="11" rx="1.6" stroke="currentColor" stroke-width="1.7" fill="none"/><path d="M16 8V5.6A1.6 1.6 0 0 0 14.4 4H5.6A1.6 1.6 0 0 0 4 5.6v8.8A1.6 1.6 0 0 0 5.6 16H8" stroke="currentColor" stroke-width="1.7" fill="none"/>',
-      link: '<path d="M10 14a4 4 0 0 0 5.7 0l2.3-2.3a4 4 0 0 0-5.7-5.7L11 7.3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/><path d="M14 10a4 4 0 0 0-5.7 0L6 12.3a4 4 0 0 0 5.7 5.7l1.3-1.3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/>'
+      link: '<path d="M10 14a4 4 0 0 0 5.7 0l2.3-2.3a4 4 0 0 0-5.7-5.7L11 7.3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/><path d="M14 10a4 4 0 0 0-5.7 0L6 12.3a4 4 0 0 0 5.7 5.7l1.3-1.3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/>',
+      terminal: '<path d="M5 7.5 9.5 12 5 16.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/><path d="M12.5 16.5H19" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/>'
     };
     return `<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">${paths[name] || paths.link}</svg>`;
   }
@@ -938,6 +974,8 @@
     if (app.id === 'default') return t.defaultApp;
     if (app.id === 'explorer') return app.label === 'Finder' ? 'Finder' : t.fileExplorer;
     if (app.id === 'terminal') return t.terminal;
+    if (app.id === 'git-bash') return t.gitBash;
+    if (app.id === 'wsl') return t.wsl;
     return app.label;
   }
 
@@ -960,6 +998,23 @@
         return false;
       }
     }
+  }
+
+  function ensureAppsLoaded() {
+    if (fileMenuAppsPromise) return fileMenuAppsPromise;
+    fileMenuAppsPromise = fileRpc('file.openWithList', {}, 10000)
+      .then((result) => {
+        fileMenuApps = Array.isArray(result?.apps) ? result.apps : [];
+        // 应用列表就绪后刷新设置面板里的“默认文件打开方式”下拉文案
+        window.__agForestPowerToolsSync?.();
+        return fileMenuApps;
+      })
+      .catch(() => {
+        fileMenuApps = [];
+        window.__agForestPowerToolsSync?.();
+        return fileMenuApps;
+      });
+    return fileMenuAppsPromise;
   }
 
   function showFileSubmenu(anchor, apps) {
@@ -999,6 +1054,14 @@
         button.setAttribute('role', 'menuitem');
         button.setAttribute('data-ag-it-open-with', app.id);
         button.innerHTML = `${menuIcon('open')}<span>${appLabel(app)}</span>`;
+        // 当前默认应用右侧加对勾，与 codex 的默认打开位置下拉一致
+        if (app.id === prefs.defaultOpenApp) {
+          const check = document.createElement('span');
+          check.className = 'ag-it-file-menu-check';
+          check.setAttribute('aria-hidden', 'true');
+          check.textContent = '✓';
+          button.appendChild(check);
+        }
         button.addEventListener('click', () => {
           const target = fileMenu?.dataset?.uri || '';
           const line = Number(fileMenu?.dataset?.line || 0) || null;
@@ -1017,6 +1080,27 @@
         submenu.appendChild(separator);
       }
       others.forEach(append);
+      // codex 的打开菜单在应用列表之后提供“另存为…”；文件夹无文件内容可另存，不显示
+      if (!fileMenu?.dataset?.isDirectory) {
+        const saveSep = document.createElement('div');
+        saveSep.className = 'ag-it-file-menu-sep';
+        submenu.appendChild(saveSep);
+        const saveButton = document.createElement('button');
+        saveButton.type = 'button';
+        saveButton.className = 'ag-it-file-menu-item';
+        saveButton.setAttribute('role', 'menuitem');
+        saveButton.innerHTML = `${menuIcon('copy')}<span>${t.saveAs}</span>`;
+        saveButton.addEventListener('click', () => {
+          const target = fileMenu?.dataset?.uri || '';
+          closeFileMenu();
+          void fileRpc('file.saveAs', { uri: target })
+            .then((result) => notify(format(t.savedAs, { path: result?.path || '' }), 'success'))
+            .catch((error) => {
+              notify(`${t.saveAsFailed}\n${String(error?.message || error)}`, 'error');
+            });
+        });
+        submenu.appendChild(saveButton);
+      }
     }
     document.body.appendChild(submenu);
     fileMenuSub = submenu;
@@ -1026,6 +1110,329 @@
         fileSubmenuTimer = null;
       }
     });
+  }
+
+  // 侧栏工作区面板的常驻“打开”入口（样式对齐 codex 的打开按钮）：
+  // 挂在工作区面板头部行，点击时对“最近悬停或当前选中”的树行弹文件菜单。
+  // React 会随渲染重建面板 DOM，所以用 MutationObserver 在面板出现/被重建时重新挂载。
+  function removeTreeOpenButton() {
+    treeOpenButton?.remove?.();
+    treeOpenButton = null;
+    treeTargetEntry = null;
+    if (viewerOpenHost?.isConnected) viewerOpenHost.style.display = 'none';
+  }
+
+  function currentTreeTarget() {
+    if (treeTargetEntry?.uri && treeTargetEntry.row?.isConnected) return treeTargetEntry;
+    treeTargetEntry = null;
+    const row = document.querySelector('[data-testid="tab-file-tree-sidebar"] [role="treeitem"][aria-selected="true"]');
+    const entry = row ? bridge.fileTreeEntry(row) : null;
+    return entry?.uri ? { ...entry, row } : null;
+  }
+
+  // 已知应用用可辨识的品牌图标，未知应用退回色块+首字母
+  const APP_BRAND_COLORS = {
+    windsurf: { bg: '#00C2A8', ch: 'W' },
+    trae: { bg: '#E11D48', ch: 'T' },
+    sublime: { bg: '#FF9800', ch: 'S' },
+    notepadpp: { bg: '#7CB342', ch: 'N' }
+  };
+
+  function appIconSvg(id) {
+    const svg = (inner) => `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">${inner}</svg>`;
+    const rect = (fill) => `<rect width="24" height="24" rx="5" fill="${fill}"/>`;
+    switch (id) {
+      case 'vscode':
+        return svg(`<path fill="#007ACC" d="M23.15 2.587 18.21.21a1.494 1.494 0 0 0-1.705.29l-9.46 8.63-4.21-3.24a1 1 0 0 0-1.27.03l-1.3 1.18a1 1 0 0 0 0 1.49L3.5 11.5.27 14.4a1 1 0 0 0 0 1.49l1.3 1.18a1 1 0 0 0 1.27.03l4.21-3.24 9.46 8.63a1.494 1.494 0 0 0 1.705.29l4.94-2.38c.53-.25.85-.77.85-1.35V3.93c0-.58-.32-1.1-.85-1.35zm-13.2 10.9L18.5 6.1v11.8L9.95 13.487l-.01-.007V9.987z"/>`);
+      case 'cursor':
+        return svg(`${rect('#1E1E1E')}<path d="M12 4.8 18.4 8.6 12 12.3 5.6 8.6Z" fill="#EDEDED"/><path d="M12 12.3 18.4 8.6v7.4L12 19.6Z" fill="#8F8F8F"/><path d="M12 12.3 5.6 8.6v7.4L12 19.6Z" fill="#4E4E4E"/>`);
+      case 'zed':
+        return svg(`${rect('#08111B')}<text x="12" y="17.2" text-anchor="middle" font-size="14" font-weight="800" font-family="system-ui" fill="#fff">Z</text>`);
+      case 'antigravity':
+        return svg(`<defs><linearGradient id="ag-it-ag-gr" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4B6BFB"/><stop offset="1" stop-color="#9B5CFF"/></linearGradient></defs>${rect('url(#ag-it-ag-gr)')}<ellipse cx="12" cy="12" rx="7.4" ry="2.9" fill="none" stroke="#fff" stroke-width="1.5" transform="rotate(-24 12 12)"/><circle cx="12" cy="12" r="2.7" fill="#fff"/>`);
+      case 'default':
+        // “默认应用”用彩点文件夹图标，对齐 codex 的彩色文件夹
+        return svg(`<path d="M3 7.2C3 6 4 5 5.2 5h4.1c.5 0 1 .2 1.4.6l1.2 1.2c.4.4.9.6 1.4.6h5.5C20 7.4 21 8.4 21 9.6v7.2c0 1.2-1 2.2-2.2 2.2H5.2C4 19 3 18 3 16.8Z" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="9" cy="13.6" r="1.5" fill="#EA4335"/><circle cx="13" cy="13.6" r="1.5" fill="#FBBC05"/><circle cx="17" cy="13.6" r="1.5" fill="#34A853"/><circle cx="11" cy="16.2" r="0"/><circle cx="15" cy="11" r="1.5" fill="#4285F4"/>`);
+      case 'explorer':
+        return svg(`<path d="M3 7.2C3 6 4 5 5.2 5h4.1c.5 0 1 .2 1.4.6l1.2 1.2c.4.4.9.6 1.4.6h5.5C20 7.4 21 8.4 21 9.6v7.2c0 1.2-1 2.2-2.2 2.2H5.2C4 19 3 18 3 16.8Z" fill="#FFC53D" stroke="#E8A317" stroke-width="1.2"/><path d="M3 9.5h18v1H3z" fill="#E8A317" opacity=".55"/>`);
+      case 'terminal':
+        return svg(`${rect('#2B2F36')}<path d="M6 8.5 10 12l-4 3.5" stroke="#fff" stroke-width="1.6" stroke-linecap="round" fill="none"/><path d="M12 15.5h6" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>`);
+      case 'git-bash':
+        return svg(`${rect('#1E1E1E')}<path d="M6 8.5 10 12l-4 3.5" stroke="#F05033" stroke-width="1.6" stroke-linecap="round" fill="none"/><path d="M12 15.5h6" stroke="#D4D4D4" stroke-width="1.6" stroke-linecap="round"/>`);
+      case 'wsl':
+        return svg(`${rect('#2B2F36')}<ellipse cx="12" cy="13.4" rx="5.4" ry="7" fill="#1A1A1A"/><ellipse cx="12" cy="15.6" rx="3" ry="4.4" fill="#F5F5F5"/><circle cx="12" cy="7.6" r="3.4" fill="#1A1A1A"/><path d="M10.6 8.2h2.8l-1.4 1.8Z" fill="#F0A63C"/>`);
+      default: {
+        const app = (fileMenuApps || []).find((item) => item.id === id);
+        const brand = APP_BRAND_COLORS[id];
+        const bg = brand?.bg || '#6B7280';
+        const ch = brand?.ch || String(app?.label || id || '?').trim().charAt(0).toUpperCase();
+        return svg(`${rect(bg)}<text x="12" y="16.6" text-anchor="middle" font-size="11" font-weight="700" font-family="system-ui" fill="#fff">${ch}</text>`);
+      }
+    }
+  }
+
+  function menuAppIconHtml() {
+    const id = prefs.defaultOpenApp;
+    return `<span class="ag-it-tree-open-app-icon" data-app="${id}">${appIconSvg(id)}</span>`;
+  }
+
+  // 查看器当前文件：面包屑文件 crumb 的祖先元素直接带 data-uri 属性
+  // （file:///…），目录标记从 crumb 的 fiber props.isDirectory 读取。
+  function viewerFileTarget() {
+    const found = findViewerToolbar();
+    if (!found) return null;
+    const holder = found.crumb?.closest?.('[data-uri]');
+    const uri = holder?.getAttribute?.('data-uri') || '';
+    if (!uri) return null;
+    let isDirectory = false;
+    const fiberKey = Object.keys(found.crumb).find((k) => k.startsWith('__reactFiber$'));
+    for (let node = fiberKey ? found.crumb[fiberKey] : null, depth = 0; node && depth < 14 && !isDirectory; node = node.return, depth += 1) {
+      const props = node.memoizedProps;
+      if (props && typeof props === 'object' && typeof props.isDirectory === 'boolean') isDirectory = props.isDirectory;
+    }
+    return { uri, isDirectory };
+  }
+
+  // 按钮下拉 = codex 式纯“打开文件”菜单：检测到的编辑器 + 默认应用 + 终端类，
+  // 分割线后是打开所在文件夹与另存为；不含右键菜单里的引用/复制等功能。
+  function showTreeOpenMenu({ x, y, uri, isDirectory }) {
+    closeFileMenu();
+    const t = copy();
+    const menu = document.createElement('div');
+    menu.className = 'ag-it-file-menu';
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('data-ag-it-open-menu', '1');
+    menu.setAttribute('data-ag-plugin-ui', '1');
+    menu.setAttribute('data-ag-no-i18n', '1');
+    menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - 248))}px`;
+    menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - 80))}px`;
+    fileMenu = menu;
+
+    const openWith = (appId) => {
+      closeFileMenu();
+      void fileRpc('file.openWith', { uri, appId }).catch((error) => {
+        notify(`${copy().openFailed}\n${String(error?.message || error)}`, 'error');
+      });
+    };
+    const appendApp = (appId, label) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'ag-it-file-menu-item';
+      button.setAttribute('role', 'menuitem');
+      button.innerHTML = `<span class="ag-it-menu-app-icon">${appIconSvg(appId)}</span><span>${label}</span>`;
+      if (prefs.defaultOpenApp === appId) {
+        const check = document.createElement('span');
+        check.className = 'ag-it-file-menu-check';
+        check.textContent = '✓';
+        button.appendChild(check);
+      }
+      button.addEventListener('click', () => openWith(appId));
+      menu.appendChild(button);
+      return button;
+    };
+    const appendSep = () => {
+      const sep = document.createElement('div');
+      sep.className = 'ag-it-file-menu-sep';
+      menu.appendChild(sep);
+    };
+    const appendAction = (label, iconId, onClick) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'ag-it-file-menu-item';
+      button.setAttribute('role', 'menuitem');
+      button.innerHTML = `<span class="ag-it-menu-app-icon">${appIconSvg(iconId)}</span><span>${label}</span>`;
+      button.addEventListener('click', onClick);
+      menu.appendChild(button);
+    };
+
+    const editors = (fileMenuApps || []).filter((app) => app.kind === 'editor');
+    const others = (fileMenuApps || []).filter((app) => app.kind !== 'editor');
+    editors.forEach((app) => appendApp(app.id, appLabel(app)));
+    appendApp('default', t.defaultApp);
+    // 终端类入口固定跟在默认应用后，顺序对齐 codex（Default app → Terminal → Git Bash）
+    for (const id of ['terminal', 'git-bash', 'wsl']) {
+      if (id !== 'default' && (others.some((app) => app.id === id) || fileMenuApps === null)) appendApp(id, appLabel({ id, label: '' }));
+    }
+    appendSep();
+    appendAction(t.reveal, 'explorer', () => {
+      closeFileMenu();
+      void fileRpc('file.reveal', { uri }).catch((error) => {
+        notify(`${copy().revealFailed}\n${String(error?.message || error)}`, 'error');
+      });
+    });
+    if (!isDirectory) {
+      appendSep();
+      appendAction(t.saveAs, 'copy', () => {
+        closeFileMenu();
+        void fileRpc('file.saveAs', { uri })
+          .then((result) => notify(format(t.savedAs, { path: result?.path || '' }), 'success'))
+          .catch((error) => {
+            notify(`${t.saveAsFailed}\n${String(error?.message || error)}`, 'error');
+          });
+      });
+    }
+    document.body.appendChild(menu);
+    fileMenu = menu;
+    // 应用列表未就绪时先渲染固定项，就绪后重建一次保持菜单打开
+    if (fileMenuApps === null) {
+      void ensureAppsLoaded().then((apps) => {
+        if (fileMenu === menu && apps?.length) showTreeOpenMenu({ x, y, uri, isDirectory });
+      });
+    }
+  }
+
+  // 查看器工具行锚点：右侧 agy-button-icon-lg 图标簇（⋮ 更多 ⟳ ☰）+
+  // 同一行左侧带 data-uri 的面包屑 crumb 按钮。按叶子文本反查行会把
+  // 标签条/聊天消息里的文件名也当工具行，所以锚定应用自己的按钮类。
+  function findViewerToolbar() {
+    const items = [...document.querySelectorAll('button.agy-button-icon-lg')]
+      .map((b) => ({ b, r: b.getBoundingClientRect() }))
+      .filter((x) => x.r.width > 0 && x.r.y >= 20 && x.r.y <= 120);
+    const rows = [];
+    for (const item of items) {
+      let row = rows.find((r) => Math.abs(r.y - item.r.y) <= 6);
+      if (!row) {
+        row = { y: item.r.y, items: [] };
+        rows.push(row);
+      }
+      row.items.push(item);
+    }
+    for (const row of rows) {
+      const sorted = row.items.sort((a, b) => a.r.x - b.r.x);
+      if (sorted.length < 2) continue;
+      // 同行左侧、祖先带 data-uri 的 crumb 才是面包屑（排除聊天/标签条）
+      const crumbs = [...document.querySelectorAll('button')].filter((b) => {
+        const r = b.getBoundingClientRect();
+        return r.width > 0 && Math.abs(r.y - row.y) <= 10 && r.right <= sorted[0].r.left + 4 && b.closest('[data-uri]');
+      });
+      if (crumbs.length < 2) continue;
+      crumbs.sort((a, b) => a.getBoundingClientRect().x - b.getBoundingClientRect().x);
+      return {
+        top: Math.min(...sorted.map((i) => i.r.top)),
+        height: Math.max(...sorted.map((i) => i.r.height)),
+        before: sorted[0].b,
+        crumb: crumbs[crumbs.length - 1]
+      };
+    }
+    return null;
+  }
+
+  // 按钮挂在自己顶层的 overlay 容器里（fixed 定位盖在工具行 ⋮ 左侧），
+  // 绝不直接 insert 到 React 管理的行内：React 重渲染会把外来节点删掉，
+  // observer 再插回会形成微任务乒乓风暴，直接饿死主线程（已实际发生过）。
+  function ensureViewerOpenHost() {
+    if (viewerOpenHost?.isConnected) return viewerOpenHost;
+    viewerOpenHost?.remove?.();
+    viewerOpenHost = document.createElement('div');
+    viewerOpenHost.id = 'ag-it-viewer-open-host';
+    viewerOpenHost.setAttribute('data-ag-plugin-ui', '1');
+    viewerOpenHost.setAttribute('data-ag-no-i18n', '1');
+    document.body.appendChild(viewerOpenHost);
+    return viewerOpenHost;
+  }
+
+  function buildTreeOpenButton() {
+    treeOpenButton = document.createElement('button');
+    treeOpenButton.type = 'button';
+    treeOpenButton.className = 'ag-it-tree-open-btn';
+    treeOpenButton.setAttribute('data-ag-plugin-ui', '1');
+    treeOpenButton.setAttribute('data-ag-no-i18n', '1');
+    treeOpenButton.setAttribute('aria-haspopup', 'menu');
+    treeOpenButton.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (fileMenu) {
+        closeFileMenu();
+        return;
+      }
+      // 目标文件优先取查看器当前面包屑文件，回退最近悬停/选中的树行
+      const entry = viewerFileTarget() || currentTreeTarget();
+      if (!entry?.uri) {
+        notify(copy().openNoTarget, 'error');
+        return;
+      }
+      const rect = treeOpenButton.getBoundingClientRect();
+      showTreeOpenMenu({ x: rect.left, y: rect.bottom + 6, uri: entry.uri, isDirectory: Boolean(entry.isDirectory) });
+    });
+    return treeOpenButton;
+  }
+
+  // 自熔断只统计真实写样式/显隐的有效动作：正常打字、渲染下每 120ms 一次 ensure 是
+  // 廉价空转；连续高频改样式/显隐才是与宿主渲染形成的乒乓，超阈值停用保住宿主可用性。
+  function markEnsureRun() {
+    const now = Date.now();
+    ensureRuns = ensureRuns.filter((ts) => now - ts < 5000);
+    ensureRuns.push(now);
+    if (ensureRuns.length > 60) viewerOpenDisabled = true;
+  }
+
+  function ensureTreeOpenButton() {
+    if (disposed || !prefs.fileMenu || viewerOpenDisabled) return;
+    const host = ensureViewerOpenHost();
+    const found = findViewerToolbar();
+    if (!found) {
+      // 查看器未打开时只隐藏 overlay，不在 React 树里增删任何节点
+      if (host.style.display !== 'none') {
+        markEnsureRun();
+        host.style.display = 'none';
+      }
+      if (treeOpenButton?.isConnected) {
+        markEnsureRun();
+        treeOpenButton.remove();
+        treeOpenButton = null;
+      }
+      return;
+    }
+    if (!treeOpenButton || !treeOpenButton.isConnected) {
+      treeOpenButton?.remove?.();
+      buildTreeOpenButton();
+      host.appendChild(treeOpenButton);
+    }
+    const t = copy();
+    treeOpenButton.setAttribute('aria-label', t.openButtonAria);
+    treeOpenButton.setAttribute('title', t.openButtonAria);
+    const markup = `${menuAppIconHtml()}<span>${t.openButtonLabel}</span><span class="ag-it-tree-open-chevron">⌄</span>`;
+    if (treeOpenButton.dataset.markup !== markup) {
+      treeOpenButton.innerHTML = markup;
+      treeOpenButton.dataset.markup = markup;
+    }
+    const anchorRect = found.before.getBoundingClientRect();
+    const width = treeOpenButton.offsetWidth || 64;
+    const height = treeOpenButton.offsetHeight || 26;
+    const left = Math.round(Math.max(4, anchorRect.left - width - 6));
+    const top = Math.round(found.top + (found.height - height) / 2);
+    // 位置没变就不写样式，避免“写样式→触发 observer→再定位”的自触发循环
+    if (host.style.display !== '' || Math.abs(hostX - left) > 0.5 || Math.abs(hostY - top) > 0.5) {
+      markEnsureRun();
+      hostX = left;
+      hostY = top;
+      host.style.display = '';
+      host.style.left = `${left}px`;
+      host.style.top = `${top}px`;
+    }
+  }
+
+  function startTreeObserver() {
+    if (treeObserver || typeof MutationObserver !== 'function') return;
+    let timer = null;
+    // 宏任务防抖：observer 回调是微任务，微任务里改 DOM 会立即再次触发
+    // observer 形成不交还主线程的风暴；setTimeout 让每轮都回到事件循环。
+    treeObserver = new MutationObserver(() => {
+      if (timer) return;
+      timer = setTimeout(() => {
+        timer = null;
+        ensureTreeOpenButton();
+      }, 120);
+    });
+    treeObserver.observe(document.body, { childList: true, subtree: true });
+  }
+
+  function onTreeRowHover(event) {
+    if (disposed || !prefs.fileMenu) return;
+    const row = event.target?.closest?.('[data-testid="tab-file-tree-sidebar"] [role="treeitem"]');
+    if (!row) return;
+    const entry = bridge.fileTreeEntry(row);
+    if (entry?.uri) treeTargetEntry = { ...entry, row };
   }
 
   function showFileMenu({ x, y, uri, isDirectory = false, source }) {
@@ -1041,6 +1448,7 @@
     menu.dataset.uri = parsed.uri || uri;
     menu.dataset.line = parsed.line ? String(parsed.line) : '';
     menu.dataset.column = parsed.column ? String(parsed.column) : '';
+    menu.dataset.isDirectory = isDirectory ? '1' : '';
     fileMenu = menu;
 
     const appendItem = (label, icon, onClick, testid) => {
@@ -1078,16 +1486,7 @@
       showFileSubmenu(openRow, fileMenuApps);
       if (!appsRequested) {
         appsRequested = true;
-        fileMenuAppsPromise ||= fileRpc('file.openWithList', {}, 10000)
-          .then((result) => {
-            fileMenuApps = Array.isArray(result?.apps) ? result.apps : [];
-            return fileMenuApps;
-          })
-          .catch(() => {
-            fileMenuApps = [];
-            return fileMenuApps;
-          });
-        void fileMenuAppsPromise.then((apps) => {
+        void ensureAppsLoaded().then((apps) => {
           if (fileMenu && openRow.isConnected) showFileSubmenu(openRow, apps);
         });
       }
@@ -1145,7 +1544,8 @@
     fileMenuAbort = typeof AbortController === 'function' ? new AbortController() : null;
     const signal = fileMenuAbort?.signal;
     document.addEventListener('pointerdown', (event) => {
-      if (event.target?.closest?.('[data-ag-it-file-menu], [data-ag-it-file-menu-sub]')) return;
+      // 常驻“打开”按钮自身负责开关菜单，不在此处被关闭
+      if (event.target?.closest?.('[data-ag-it-file-menu], [data-ag-it-file-menu-sub], .ag-it-tree-open-btn')) return;
       closeFileMenu();
     }, { capture: true, signal });
     document.addEventListener('scroll', () => closeFileMenu(), { capture: true, signal });
@@ -1211,13 +1611,32 @@
       });
       if (typeof unregister === 'function') settingsUnregister.push(unregister);
     }
+    const t = copy();
+    const unregister = register({
+      key: 'input.defaultOpenApp',
+      label: t.defaultOpenSetting,
+      description: t.defaultOpenSettingDesc,
+      type: 'select',
+      value: () => prefs.defaultOpenApp,
+      options: () => {
+        if (!fileMenuAppsPromise) void ensureAppsLoaded();
+        return fileMenuApps ? fileMenuApps.map((app) => ({ value: app.id, label: appLabel(app) })) : null;
+      },
+      onChange: (value) => setPrefs({ defaultOpenApp: value })
+    });
+    if (typeof unregister === 'function') settingsUnregister.push(unregister);
     settingsRegistered = true;
   }
 
   function setPrefs(patch) {
     prefs = normalizePrefs({ ...prefs, ...patch });
     savePrefs();
-    if (!prefs.fileMenu) closeFileMenu();
+    if (!prefs.fileMenu) {
+      closeFileMenu();
+      removeTreeOpenButton();
+    } else {
+      ensureTreeOpenButton();
+    }
     if (!prefs.folderDrop) hideSidebarOverlay();
     window.__agForestPowerToolsSync?.();
   }
@@ -1225,7 +1644,12 @@
   function handleStorage(event) {
     if (disposed || event?.key !== PREFS_STORAGE_KEY) return;
     prefs = readPrefs();
-    if (!prefs.fileMenu) closeFileMenu();
+    if (!prefs.fileMenu) {
+      closeFileMenu();
+      removeTreeOpenButton();
+    } else {
+      ensureTreeOpenButton();
+    }
     if (!prefs.folderDrop) hideSidebarOverlay();
     window.__agForestPowerToolsSync?.();
   }
@@ -1237,6 +1661,11 @@
     disposed = true;
     controller?.abort?.();
     hideSidebarOverlay();
+    treeObserver?.disconnect?.();
+    treeObserver = null;
+    removeTreeOpenButton();
+    viewerOpenHost?.remove?.();
+    viewerOpenHost = null;
     closeFileMenu();
     cancelHighlight?.();
     cancelHighlight = null;
@@ -1298,6 +1727,11 @@
   }
 
   registerSettings();
+  startTreeObserver();
+  ensureTreeOpenButton();
+  // 布局变化（面板折叠/滚动/缩放）时 overlay 需要跟着工具行走
+  window.addEventListener?.('resize', ensureTreeOpenButton, { passive: true, signal });
+  document.addEventListener('scroll', ensureTreeOpenButton, { capture: true, passive: true, signal });
   window.addEventListener?.('storage', handleStorage, { signal });
   document.addEventListener('paste', onPaste, { capture: true, signal });
   document.addEventListener('paste', onSshPaste, { capture: true, signal });
@@ -1318,6 +1752,7 @@
     if (event.key === 'Escape') hideSidebarOverlay();
   }, { capture: true, signal });
   document.addEventListener('contextmenu', onContextMenu, { capture: true, signal });
+  document.addEventListener('mouseover', onTreeRowHover, { capture: true, signal });
   window.addEventListener?.('blur', () => {
     internalDragActive = false;
     hideSidebarOverlay();

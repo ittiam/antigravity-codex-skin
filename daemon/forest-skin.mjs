@@ -19,6 +19,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { startFileBridge } from './file-bridge.mjs';
+import { exportClosedBundleScope } from './scope-bridge.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const ROOT = path.resolve(path.dirname(__filename), '..');
@@ -30,6 +31,8 @@ const SIDEBAR_CSS_PATH = path.join(ROOT, 'skin', 'sidebar-enhance.css');
 const SIDEBAR_JS_PATH = path.join(ROOT, 'skin', 'sidebar-enhance.js');
 const POWER_CSS_PATH = path.join(ROOT, 'skin', 'power-tools.css');
 const POWER_JS_PATH = path.join(ROOT, 'skin', 'power-tools.js');
+const CMD_CSS_PATH = path.join(ROOT, 'skin', 'commander.css');
+const CMD_JS_PATH = path.join(ROOT, 'skin', 'commander.js');
 const INPUT_JS_PATH = path.join(ROOT, 'skin', 'input-tools.js');
 const NATIVE_BRIDGE_PATH = path.join(ROOT, 'skin', 'native-bridge.js');
 const AMARK_CSS_PATH = path.join(ROOT, 'skin', 'amark.css');
@@ -361,6 +364,8 @@ class Daemon {
     const sidebarJs = fs.readFileSync(SIDEBAR_JS_PATH, 'utf8');
     const powerCss = fs.readFileSync(POWER_CSS_PATH, 'utf8');
     const powerJs = fs.readFileSync(POWER_JS_PATH, 'utf8');
+    const cmdCss = fs.readFileSync(CMD_CSS_PATH, 'utf8');
+    const cmdJs = fs.readFileSync(CMD_JS_PATH, 'utf8');
     const inputJs = fs.readFileSync(INPUT_JS_PATH, 'utf8');
     const nativeBridgeJs = fs.readFileSync(NATIVE_BRIDGE_PATH, 'utf8');
     const amarkCss = fs.readFileSync(AMARK_CSS_PATH, 'utf8');
@@ -382,6 +387,10 @@ class Daemon {
       .update(nativeBridgeJs)
       .update('\0')
       .update(powerJs)
+      .update('\0')
+      .update(cmdCss)
+      .update('\0')
+      .update(cmdJs)
       .update('\0')
       .update(inputJs)
       .digest('hex')
@@ -409,6 +418,8 @@ class Daemon {
       sidebarJs,
       powerCss,
       powerJs,
+      cmdCss,
+      cmdJs,
       inputJs,
       nativeBridgeJs,
       hash,
@@ -418,7 +429,7 @@ class Daemon {
       amarkHash
     };
     log(
-      `skin loaded ${hash} css=${css.length} settingsCss=${settingsCss.length} pluginCss=${pluginCss.length} js=${js.length} sidebarCss=${sidebarCss.length} sidebarJs=${sidebarJs.length} powerCss=${powerCss.length} nativeBridgeJs=${nativeBridgeJs.length} powerJs=${powerJs.length} inputJs=${inputJs.length} amark=${amarkHash} amarkCss=${amarkCss.length} amarkJs=${amarkJs.length}`
+      `skin loaded ${hash} css=${css.length} settingsCss=${settingsCss.length} pluginCss=${pluginCss.length} js=${js.length} sidebarCss=${sidebarCss.length} sidebarJs=${sidebarJs.length} powerCss=${powerCss.length} nativeBridgeJs=${nativeBridgeJs.length} powerJs=${powerJs.length} cmdCss=${cmdCss.length} cmdJs=${cmdJs.length} inputJs=${inputJs.length} amark=${amarkHash} amarkCss=${amarkCss.length} amarkJs=${amarkJs.length}`
     );
   }
 
@@ -444,7 +455,9 @@ class Daemon {
           '\n' +
           this.base.sidebarCss +
           '\n' +
-          this.base.powerCss
+          this.base.powerCss +
+          '\n' +
+          this.base.cmdCss
         : this.base.css;
     const js = withSidebar
       ? this.base.js +
@@ -454,6 +467,8 @@ class Daemon {
         this.base.nativeBridgeJs +
         '\n' +
         this.base.powerJs +
+        '\n' +
+        this.base.cmdJs +
         '\n' +
         this.base.inputJs
       : this.base.js;
@@ -609,6 +624,7 @@ ${this.base.amarkJs}
       }
 
       await this.syncIframeMode();
+      this.ensureScopeExports();
     } finally {
       debug('discover end');
       this.discovering = false;
@@ -635,6 +651,39 @@ ${this.base.amarkJs}
     }
   }
 
+  // 2.39.0+ 的闭包符号在每次文档加载后都需要重新导出（exports 是页面全局，
+  // 刷新即失效）；这里按会话做节流重试，成功后由 bag 状态检查自然短路。
+  ensureScopeExports() {
+    for (const session of this.sessions.values()) {
+      if (!session.ready || session.kind !== 'page' || session.scopeJob) continue;
+      const now = Date.now();
+      if (now - (session.lastScopeAttempt || 0) < 15000) continue;
+      session.lastScopeAttempt = now;
+      session.scopeJob = (async () => {
+        try {
+          const state = await session.evaluate(
+            "typeof globalThis.createFileRoute === 'function' ? (globalThis.__agyScopeExports ? 'have' : 'need') : 'wait'"
+          );
+          if (state !== 'need') return;
+          // session.send resolve 的是整条 CDP 消息；scope-bridge 按标准 CDP result
+          // 形状取值（Runtime.evaluate 的 objectId 在 result.result 上），这里解包适配。
+          const result = await exportClosedBundleScope({
+            send: (method, params) => session.send(method, params, 30000).then((r) => r.result)
+          });
+          if (result.ok && result.exported > 0) {
+            log(`scope exports ${result.exported} symbols (${result.scopes} closure scopes)`);
+          } else {
+            debug(`scope export skipped: ${result.reason || 'unknown'}`);
+          }
+        } catch (err) {
+          debug(`scope export failed: ${err.message}`);
+        } finally {
+          session.scopeJob = null;
+        }
+      })();
+    }
+  }
+
   fileKey() {
     return [
       CSS_PATH,
@@ -648,6 +697,8 @@ ${this.base.amarkJs}
       POWER_CSS_PATH,
       NATIVE_BRIDGE_PATH,
       POWER_JS_PATH,
+      CMD_CSS_PATH,
+      CMD_JS_PATH,
       INPUT_JS_PATH
     ]
       .map((file) => {

@@ -366,6 +366,94 @@
   font-size: 12px;
 }
 
+.ag-it-file-menu-check {
+  margin-left: auto;
+  padding-left: 10px;
+  color: var(--foreground, var(--ag-sb-text));
+  font-size: 12px;
+}
+
+.ag-pt-select-trigger {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 140px;
+  padding: 4px 9px;
+  border: 1px solid var(--border, var(--ag-sb-border));
+  border-radius: 7px;
+  background: var(--secondary, var(--ag-sb-btn-bg));
+  color: var(--foreground, var(--ag-sb-text));
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.ag-pt-select-trigger:hover {
+  background: var(--secondary, var(--ag-sb-btn-hover));
+}
+
+.ag-pt-select-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ag-pt-select-chevron {
+  flex: 0 0 auto;
+  color: var(--muted-foreground, var(--ag-sb-muted));
+}
+
+/* 打开按钮的顶层 overlay 宿主：不进 React 树，避免宿主重渲染删节点的乒乓 */
+#ag-it-viewer-open-host {
+  position: fixed;
+  z-index: 6100;
+  pointer-events: none;
+}
+
+#ag-it-viewer-open-host > .ag-it-tree-open-btn {
+  margin-left: 0;
+  pointer-events: auto;
+}
+
+.ag-it-tree-open-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  padding: 3px 9px;
+  border: 1px solid var(--border, var(--ag-sb-border));
+  border-radius: 7px;
+  background: var(--card, var(--ag-sb-menu-bg));
+  color: var(--foreground, var(--ag-sb-text));
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  cursor: pointer;
+}
+
+.ag-it-tree-open-btn:hover {
+  background: var(--secondary, var(--ag-sb-btn-hover));
+}
+
+.ag-it-tree-open-app-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+.ag-it-tree-open-app-icon svg {
+  display: block;
+}
+
+.ag-it-tree-open-chevron {
+  color: var(--muted-foreground, var(--ag-sb-muted));
+  font-size: 10px;
+  line-height: 1;
+}
+
 .ag-it-ssh-status {
   margin: 6px 0 0;
   color: var(--muted-foreground, var(--ag-sb-muted));
@@ -377,5 +465,564 @@
   [data-ag-it-project-highlight="true"] {
     animation: none;
     background: color-mix(in srgb, var(--ag-sb-accent, var(--primary, #3b82f6)) 14%, transparent);
+  }
+}
+
+/* ------------------------------------------------------------- 用户卡片
+ * 移植 agy-powertools AccountSwitcher 触发器的展示样式（侧栏底部）：
+ * 点击行为仍为打开宿主系统设置；plan 配色沿用上游 mini 徽标。
+ */
+
+[data-ag-pt-user-host] > [data-testid="settings-button"] {
+  display: none !important;
+}
+
+.ag-pt-user-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--foreground, var(--ag-sb-text));
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.ag-pt-user-card:hover {
+  background: var(--sidebar-muted, var(--secondary, var(--ag-sb-btn-hover)));
+}
+
+.ag-pt-user-card:focus-visible {
+  outline: 2px solid var(--primary, var(--ag-sb-accent, #3b82f6));
+  outline-offset: -1px;
+}
+
+.ag-pt-user-avatar {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid var(--border, var(--ag-sb-border));
+  border-radius: 9999px;
+  background: var(--secondary, var(--ag-sb-btn-hover));
+  color: var(--foreground, var(--ag-sb-text));
+  font-size: 12px;
+  font-weight: var(--agy-fw-semibold, 600);
+}
+
+.ag-pt-user-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.ag-pt-user-avatar[data-plan='pro'] {
+  background: linear-gradient(135deg, #dbeafe, #d1fae5);
+  color: #155b69;
+  border-color: #93c5fd;
+}
+
+.ag-pt-user-avatar[data-plan='plus'] {
+  background: linear-gradient(135deg, #fef3c7, #ffedd5);
+  color: #815013;
+  border-color: #fcd34d;
+}
+
+.ag-pt-user-avatar[data-plan='team'] {
+  background: linear-gradient(135deg, #f3e8ff, #fce7f3);
+  color: #643785;
+  border-color: #d8b4fe;
+}
+
+.ag-pt-user-avatar[data-plan='ultra'] {
+  background: #202124;
+  color: #f3d28f;
+  border-color: #ad905b;
+}
+
+.ag-pt-user-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ag-pt-user-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  font-weight: var(--agy-fw-medium, 500);
+}
+
+.ag-pt-user-name-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ag-pt-user-plan {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border: 1px solid var(--border, var(--ag-sb-border));
+  border-radius: 9999px;
+  background: var(--secondary, var(--ag-sb-btn-hover));
+  color: var(--secondary-foreground, var(--foreground, var(--ag-sb-text)));
+  font-size: 10px;
+  line-height: 16px;
+  font-weight: var(--agy-fw-semibold, 600);
+  white-space: nowrap;
+}
+
+.ag-pt-user-plan[data-plan='pro'] {
+  background: linear-gradient(115deg, #e0edff, #e0faf4);
+  color: #155b69;
+  border-color: #bbd9f3;
+}
+
+.ag-pt-user-plan[data-plan='plus'] {
+  background: linear-gradient(110deg, #fff0d7, #fff8ed);
+  color: #815013;
+  border-color: #ecd3a7;
+}
+
+.ag-pt-user-plan[data-plan='team'] {
+  background: linear-gradient(110deg, #efe3ff, #fae9f4);
+  color: #643785;
+  border-color: #dec7ee;
+}
+
+.ag-pt-user-plan[data-plan='ultra'] {
+  color: #f3d28f;
+  background: #202124;
+  border-color: #ad905b;
+}
+
+.ag-pt-user-email {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-foreground, var(--ag-sb-muted));
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+:is(html[data-ag-skin-mode='dark'], html[data-ag-theme-mode='dark'], body.dark) .ag-pt-user-avatar[data-plan='pro'],
+:is(html[data-ag-skin-mode='dark'], html[data-ag-theme-mode='dark'], body.dark) .ag-pt-user-plan[data-plan='pro'] {
+  background: linear-gradient(110deg, #1c3b54, #204539);
+  color: #d6f1ff;
+  border-color: #426b79;
+}
+
+:is(html[data-ag-skin-mode='dark'], html[data-ag-theme-mode='dark'], body.dark) .ag-pt-user-avatar[data-plan='plus'],
+:is(html[data-ag-skin-mode='dark'], html[data-ag-theme-mode='dark'], body.dark) .ag-pt-user-plan[data-plan='plus'] {
+  background: linear-gradient(110deg, #4a3521, #453d27);
+  color: #ffedcf;
+  border-color: #79633f;
+}
+
+:is(html[data-ag-skin-mode='dark'], html[data-ag-theme-mode='dark'], body.dark) .ag-pt-user-avatar[data-plan='team'],
+:is(html[data-ag-skin-mode='dark'], html[data-ag-theme-mode='dark'], body.dark) .ag-pt-user-plan[data-plan='team'] {
+  background: linear-gradient(110deg, #3c2854, #4d2c47);
+  color: #f3e1ff;
+  border-color: #795689;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ag-pt-user-card {
+    transition: none;
+  }
+}
+
+/* ------------------------------------------------- 输入框 Git 分支栏（agy-powertools 迁移） */
+
+.ag-pt-git-root {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  box-sizing: border-box;
+  /* 对齐原生选择器行：位于卡片外部、高 37px、底色与原生行一致（--ag-composer-tray-bg） */
+  padding: 4px 12px 5px;
+  background: var(--ag-composer-tray-bg);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.ag-pt-git-pill {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 14px;
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font: inherit;
+  /* 对齐原生触发器：14px / 500 / 前景色（原生实测 #262B27 ≈ 前景色基调） */
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--foreground);
+}
+
+.ag-pt-git-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 6px;
+  margin: 0 -6px;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: inherit;
+  line-height: 1.35;
+  text-align: left;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.ag-pt-git-env {
+  cursor: default;
+  flex: 0 0 auto;
+}
+
+.ag-pt-git-ws {
+  flex: 0 1 auto;
+  overflow: hidden;
+}
+
+.ag-pt-git-item-btn {
+  cursor: pointer;
+}
+
+.ag-pt-git-item-btn:hover,
+.ag-pt-git-item-btn:focus-visible {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+  outline: none;
+}
+
+.ag-pt-git-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 1 auto;
+  overflow: hidden;
+  height: 28px;
+  padding: 0 6px;
+  margin: 0 -6px;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: inherit;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.ag-pt-git-trigger:hover,
+.ag-pt-git-trigger:focus-visible {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+  outline: none;
+}
+
+.ag-pt-git-name,
+.ag-pt-git-branch {
+  min-width: 0;
+  font-size: inherit;
+  font-weight: inherit;
+  color: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ag-pt-git-chev {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  color: currentColor;
+  opacity: 0.68;
+  margin-inline-start: -2px;
+  transition: opacity 120ms ease;
+}
+
+.ag-pt-git-trigger:hover .ag-pt-git-chev {
+  opacity: 0.96;
+}
+
+.ag-pt-git-icon {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  color: currentColor;
+  opacity: 0.82;
+}
+
+.ag-pt-git-item-btn:hover .ag-pt-git-icon,
+.ag-pt-git-trigger:hover .ag-pt-git-icon {
+  opacity: 0.96;
+}
+
+.ag-pt-git-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  font-size: 11px;
+  line-height: 15px;
+  font-weight: 500;
+  flex-shrink: 0;
+  background: color-mix(in srgb, var(--foreground) 6%, transparent);
+  color: var(--muted-foreground);
+}
+
+.ag-pt-git-tag[data-tone='warn'] {
+  background: color-mix(in srgb, var(--warning) 16%, transparent);
+  color: var(--warning);
+}
+
+.ag-pt-git-tag[data-tone='error'] {
+  background: color-mix(in srgb, var(--error) 16%, transparent);
+  color: var(--error);
+}
+
+/* 分支弹层挂在 body 上，避免被卡片 overflow:hidden 裁剪；
+   背景沿用 App 的 surface-glass 玻璃体系（元素上已加 agy-overlay surface-glass bg-card 类），
+   只保留布局属性，配色/边框/阴影/模糊全部交给主题 */
+.ag-pt-git-pop {
+  position: fixed;
+  z-index: 9999;
+  width: 344px;
+  max-width: min(384px, calc(100vw - 24px));
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--glass-border, var(--border));
+  border-radius: 12px;
+}
+
+.ag-pt-git-pop-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  /* 对齐原生弹层分隔线：全色 var(--border)（实测 rgb(212,220,212)），不再降透明度；
+     去掉 focus-within 变色——input 自动聚焦会让分割线常驻主题色调，与原生不符 */
+  border-bottom: 1px solid var(--border);
+  color: var(--muted-foreground);
+}
+
+.ag-pt-git-pop-search input,
+.ag-pt-git-pop-search input:focus,
+.ag-pt-git-pop-search input:focus-visible {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0 !important;
+  outline: 0 none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.ag-pt-git-pop-search input::placeholder {
+  color: var(--muted-foreground);
+  opacity: 0.8;
+}
+
+.ag-pt-git-pop-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px;
+  max-height: min(320px, 52vh);
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+
+/* body 带 role=listbox，命中皮肤通用的 [role=listbox]{background:var(--card)!important}
+   （meadow 亮色/暗色分支），会把列表区刷成白底、盖住弹层玻璃底色；
+   以同前缀 + 更高内部特异性改回透明，让弹层自身玻璃底透出 */
+:is(
+  html[data-ag-skin='meadow']:not([data-ag-skin-mode='dark']) body:not(.dark):not(.theme-dark),
+  html[data-ag-skin='forest-night'][data-ag-skin-mode='dark'] body,
+  html[data-ag-skin='forest-night'] body.dark,
+  html[data-ag-skin='forest-night'] body.theme-dark
+) .ag-pt-git-pop .ag-pt-git-pop-body {
+  background-color: transparent !important;
+}
+
+.ag-pt-git-pop-repo {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 8px 6px;
+  font-size: 12px;
+  line-height: 1.35;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  min-width: 0;
+}
+
+.ag-pt-git-pop-repo-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ag-pt-git-pop-notice {
+  margin: 2px 4px 4px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  font-size: 12px;
+  line-height: 1.45;
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+  color: var(--warning);
+}
+
+.ag-pt-git-pop-notice[data-tone='error'] {
+  background: color-mix(in srgb, var(--error) 12%, transparent);
+  color: var(--error);
+}
+
+.ag-pt-git-pop-empty {
+  padding: 14px 10px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+}
+
+.ag-pt-git-branch-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 110ms ease;
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.ag-pt-git-branch-row:hover:not(:disabled),
+.ag-pt-git-branch-row:focus-visible:not(:disabled) {
+  background: var(--secondary);
+  outline: none;
+}
+
+.ag-pt-git-branch-row[data-current='true'] .ag-pt-git-branch-title {
+  font-weight: 600;
+}
+
+.ag-pt-git-branch-row.is-occupied {
+  color: var(--muted-foreground);
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.ag-pt-git-branch-row:disabled:not(.is-occupied) {
+  opacity: 0.62;
+  cursor: wait;
+}
+
+.ag-pt-git-branch-ico {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--muted-foreground);
+}
+
+.ag-pt-git-branch-row[data-current='true'] .ag-pt-git-branch-ico {
+  color: var(--foreground);
+}
+
+.ag-pt-git-branch-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.ag-pt-git-branch-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: inherit;
+}
+
+.ag-pt-git-branch-sub {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--muted-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ag-pt-git-branch-right {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin-left: auto;
+  padding-left: 6px;
+  margin-top: 2px;
+  color: var(--foreground);
+}
+
+.ag-pt-git-branch-busy {
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ag-pt-git-item,
+  .ag-pt-git-trigger,
+  .ag-pt-git-branch-row,
+  .ag-pt-git-chev {
+    transition: none;
   }
 }

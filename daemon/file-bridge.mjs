@@ -14,6 +14,13 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createCommanderEngine } from './commander/rpc.mjs';
+import {
+  enrichWorkspaceGit,
+  listWorkspaceBranches,
+  switchWorkspaceBranch,
+  clearGitContextCache
+} from './git-context.mjs';
 
 export const PASTE_FILE_MAX_BYTES = 32 * 1024 * 1024;
 export const PASTE_COLLAPSE_MAX_BYTES = 1024 * 1024;
@@ -432,6 +439,30 @@ export async function copyLocalFile(uri, { platform = process.platform } = {}) {
   return { ok: true, path: filePath };
 }
 
+// “另存为”复制文件到下载目录；重名时追加 (2)、(3) 序号，避免覆盖既有文件。
+export async function saveLocalFileAs(uri, { platform = process.platform, home = os.homedir() } = {}) {
+  if (platform !== 'win32' && platform !== 'darwin') {
+    throw new Error('当前平台暂不支持另存为');
+  }
+  const { path: filePath, stat } = resolveExisting(fileUriToPath(uri));
+  if (!stat.isFile()) throw new Error('仅支持将文件另存为副本');
+  const downloads = path.join(home, 'Downloads');
+  let targetDir = downloads;
+  try {
+    await fsp.mkdir(downloads, { recursive: true });
+  } catch {
+    targetDir = home;
+  }
+  const ext = path.extname(filePath);
+  const base = path.basename(filePath, ext);
+  let target = path.join(targetDir, `${base}${ext}`);
+  for (let i = 2; fs.existsSync(target); i += 1) {
+    target = path.join(targetDir, `${base} (${i})${ext}`);
+  }
+  await fsp.copyFile(filePath, target);
+  return { ok: true, path: target };
+}
+
 const ATTACH_TYPES = new Map([
   ['.png', 'image/png'],
   ['.jpg', 'image/jpeg'],
@@ -589,6 +620,30 @@ function readBody(request) {
   });
 }
 
+// 把页面传来的 workspace file URI（或纯路径）转成 git-context 需要的
+// { workspaces: [{ path, name }] } 结构；目录不存在时保留路径，让
+// inspectWorkspaceGit 把仓库标记为 missing 而不是直接失败。
+function gitWorkspaceSource(payload) {
+  const uris = Array.isArray(payload?.workspaceUris) ? payload.workspaceUris : [];
+  const workspaces = [];
+  for (const uri of uris) {
+    try {
+      const rawPath = fileUriToPath(uri);
+      if (!rawPath) continue;
+      workspaces.push({ path: path.resolve(rawPath), name: path.basename(rawPath) });
+    } catch (e) {
+      // 单个目录转换失败只跳过该目录
+    }
+  }
+  if (workspaces.length) return { workspaces };
+  // git.branches / git.switch 可能只带 workspacePath（已解析的仓库路径）
+  const single = String(payload?.workspacePath || '').trim();
+  if (single) {
+    return { workspaces: [{ path: path.resolve(single), name: path.basename(single) }] };
+  }
+  return null;
+}
+
 async function handleRpc(request, response, token, dataDir) {
   if (request.method === 'OPTIONS') {
     response.writeHead(204, {
@@ -618,7 +673,11 @@ async function handleRpc(request, response, token, dataDir) {
   const method = String(payload?.method || '');
   try {
     let result;
-    if (method === 'file.savePastedText') {
+    if (method.startsWith('commander.')) {
+      // 懒初始化 commander 引擎（单例缓存），dataDir 复用本桥的 data 目录。
+      const engine = await createCommanderEngine({ dataDir });
+      result = await engine.handleCommanderRpc(method.slice('commander.'.length), payload.params);
+    } else if (method === 'file.savePastedText') {
       result = await savePastedText(payload.base64, { dataDir });
     } else if (method === 'file.openWithList') {
       result = { ok: true, apps: discoverOpenWithApps() };
@@ -630,10 +689,43 @@ async function handleRpc(request, response, token, dataDir) {
       result = await openLocalFile(payload.uri, { action: 'reveal' });
     } else if (method === 'file.copy') {
       result = await copyLocalFile(payload.uri);
+    } else if (method === 'file.saveAs') {
+      result = await saveLocalFileAs(payload.uri);
     } else if (method === 'file.path') {
       result = { ok: true, path: resolveExisting(fileUriToPath(payload.uri)).path };
     } else if (method === 'file.attach') {
       result = await readLocalFileForAttach(payload.uri);
+    } else if (method === 'git.context') {
+      const ws = gitWorkspaceSource(payload);
+      result = ws
+        ? { ok: true, workspace: await enrichWorkspaceGit(ws, { enabled: true, force: payload.force === true }) }
+        : { ok: true, workspace: null };
+    } else if (method === 'git.branches') {
+      const ws = gitWorkspaceSource(payload);
+      const enriched = ws ? await enrichWorkspaceGit(ws, { enabled: true, force: true }) : null;
+      const targetPath = enriched?.git?.path || enriched?.path || '';
+      result = targetPath
+        ? { ok: true, ...(await listWorkspaceBranches(targetPath, { enabled: true, gitRootPath: enriched?.git?.gitRootPath || '' })) }
+        : { ok: false, code: 'NOT_A_GIT_REPO', branches: [] };
+    } else if (method === 'git.switch') {
+      const ws = gitWorkspaceSource(payload);
+      const enriched = ws ? await enrichWorkspaceGit(ws, { enabled: true, force: true }) : null;
+      const targetPath = enriched?.git?.path || enriched?.path || '';
+      const branch = String(payload.branch || '').trim();
+      const res = targetPath
+        ? await switchWorkspaceBranch(targetPath, branch, { enabled: true, gitRootPath: enriched?.git?.gitRootPath || '' })
+        : { ok: false, code: 'NOT_A_GIT_REPO', error: 'Repository unavailable' };
+      const refreshed = res.ok && ws
+        ? await enrichWorkspaceGit(ws, { enabled: true, force: true })
+        : enriched;
+      result = {
+        ok: Boolean(res.ok),
+        branch: res.branch || branch,
+        ...(res.ok ? {} : { code: res.code, error: res.error, checkedOutPath: res.checkedOutPath }),
+        workspace: refreshed || null
+      };
+    } else if (method === 'git.openFolder') {
+      result = await openLocalFile(payload.path || payload.uri, { action: 'open' });
     } else {
       throw new Error('不支持的操作');
     }

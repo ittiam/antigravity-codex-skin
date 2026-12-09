@@ -1,9 +1,10 @@
 /**
- * 幽林深色 · 会话分支与原位编辑
+ * 幽林深色 · 会话分支、原位编辑与侧栏用户卡片
  *
- * Conversation fork and in-place edit behavior adapted from WhiteBr1ck/agy-powertools
- * (MIT License). This module owns only the DOM adapters and edit lifecycle; host
- * service discovery and minified-symbol resolution live in native-bridge.js.
+ * Conversation fork, in-place edit and the sidebar user card (account trigger)
+ * adapted from WhiteBr1ck/agy-powertools (MIT License). This module owns only the
+ * DOM adapters and edit lifecycle; host service discovery and minified-symbol
+ * resolution live in native-bridge.js.
  */
 (function (ctx) {
   'use strict';
@@ -15,7 +16,7 @@
   } catch (e) {}
 
   const PREFS_STORAGE_KEY = 'ag-forest-powertools-prefs';
-  const DEFAULT_PREFS = { branch: true, edit: true };
+  const DEFAULT_PREFS = { branch: true, edit: true, gitBar: true };
   const ENHANCE_DELAY_MS = 80;
   const ROUTE_CHECK_MS = 600;
   const TERMINAL_FONT_FAMILY =
@@ -93,7 +94,27 @@
           branchSetting: '会话分支',
           branchSettingDesc: '在回答底部和会话菜单中提供分支入口',
           editSetting: '消息原位编辑',
-          editSettingDesc: '直接在被编辑的用户消息下方修改并重新发送'
+          editSettingDesc: '直接在被编辑的用户消息下方修改并重新发送',
+          userCardAria: '账号与设置',
+          gitSetting: '输入框 Git 分支栏',
+          gitSettingDesc: '在输入框上方显示工作区与当前分支，可切换分支',
+          gitLocal: '本机',
+          gitWorktree: '工作树',
+          gitDeleted: '已删除',
+          gitClickOpen: '点击打开目录',
+          gitFolders: '项目目录',
+          gitPopoverAria: '工作树与分支',
+          gitSearchBranches: '搜索分支',
+          gitLoading: '正在读取分支…',
+          gitNoMatch: '没有匹配的分支',
+          gitLoadFailed: '未能读取分支列表',
+          gitSwitching: '切换中…',
+          gitSwitchFailed: '切换分支失败',
+          gitConflict: '本地有未提交的更改，已安全中止切换',
+          gitOpInProgress: '当前处于 Git 操作中，暂不支持切换分支',
+          gitCheckedOut: '已检出于',
+          selectLoading: '检测中…',
+          selectUnavailable: '—'
         }
       : {
           forkResponse: 'Branch to new chat',
@@ -115,7 +136,27 @@
           branchSetting: 'Conversation branching',
           branchSettingDesc: 'Add branch actions to responses and conversation menus',
           editSetting: 'In-place message editing',
-          editSettingDesc: 'Edit a user message directly below it and resend'
+          editSettingDesc: 'Edit a user message directly below it and resend',
+          userCardAria: 'Account & settings',
+          gitSetting: 'Composer Git branch bar',
+          gitSettingDesc: 'Show workspace and current branch above the composer with branch switching',
+          gitLocal: 'Local',
+          gitWorktree: 'Worktree',
+          gitDeleted: 'Deleted',
+          gitClickOpen: 'Click to open folder',
+          gitFolders: 'Project folders',
+          gitPopoverAria: 'Worktree & branch',
+          gitSearchBranches: 'Search branches',
+          gitLoading: 'Loading branches…',
+          gitNoMatch: 'No matching branches',
+          gitLoadFailed: 'Failed to load branches',
+          gitSwitching: 'Switching…',
+          gitSwitchFailed: 'Failed to switch branch',
+          gitConflict: 'Uncommitted local changes conflict with that branch',
+          gitOpInProgress: 'Cannot switch branches while a Git operation is in progress',
+          gitCheckedOut: 'Checked out in',
+          selectLoading: 'Detecting…',
+          selectUnavailable: '—'
         };
   }
 
@@ -123,7 +164,8 @@
     const source = value && typeof value === 'object' ? value : {};
     return {
       branch: source.branch === undefined ? DEFAULT_PREFS.branch : Boolean(source.branch),
-      edit: source.edit === undefined ? DEFAULT_PREFS.edit : Boolean(source.edit)
+      edit: source.edit === undefined ? DEFAULT_PREFS.edit : Boolean(source.edit),
+      gitBar: source.gitBar === undefined ? DEFAULT_PREFS.gitBar : Boolean(source.gitBar)
     };
   }
 
@@ -1028,6 +1070,131 @@
     return row;
   }
 
+  // select 型设置行（如“默认文件打开方式”）：右侧是显示当前值的下拉触发按钮，
+  // 点击弹出复用 ag-it-file-menu 样式的选项菜单。
+  function buildSelectRow(rowClassName, key, spec) {
+    const row = document.createElement('div');
+    row.setAttribute('data-ag-pt-setting-row', key);
+    row.setAttribute('data-ag-plugin-ui', '1');
+    row.setAttribute('data-ag-no-i18n', '1');
+    row.className = rowClassName;
+    const left = document.createElement('div');
+    left.className = 'flex-1 flex flex-col gap-0.5';
+    const labelNode = document.createElement('span');
+    labelNode.setAttribute('data-ag-pt-setting-label', key);
+    labelNode.textContent = spec.label;
+    const descriptionNode = document.createElement('span');
+    descriptionNode.className = 'ag-sb-row-desc';
+    descriptionNode.setAttribute('data-ag-pt-setting-desc', key);
+    descriptionNode.textContent = spec.description;
+    left.append(labelNode, descriptionNode);
+    const right = document.createElement('div');
+    right.className = 'shrink-0 flex items-center';
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = 'ag-pt-select-trigger';
+    trigger.setAttribute('data-ag-pt-setting-select', key);
+    trigger.setAttribute('aria-haspopup', 'menu');
+    trigger.setAttribute('aria-label', spec.label);
+    trigger.innerHTML = '<span class="ag-pt-select-value"></span><span class="ag-pt-select-chevron">⌄</span>';
+    trigger.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      openSelectMenu(trigger, spec);
+    });
+    right.appendChild(trigger);
+    row.append(left, right);
+    return row;
+  }
+
+  function selectOptionsOf(spec) {
+    let options;
+    try {
+      options = spec.options?.();
+    } catch (e) {
+      options = null;
+    }
+    if (options && typeof options.then === 'function') {
+      // options() 可能返回 Promise（应用列表在检测中）；就绪后刷新触发按钮文案
+      void options.then((list) => {
+        window.__agForestPowerToolsSync?.();
+        return list;
+      });
+      return null;
+    }
+    return Array.isArray(options) ? options : null;
+  }
+
+  function openSelectMenu(trigger, spec) {
+    const t = copy();
+    // 同一时间只保留一个下拉菜单
+    document.querySelector('.ag-pt-select-menu')?.remove();
+    const menu = document.createElement('div');
+    menu.className = 'ag-it-file-menu ag-pt-select-menu';
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('data-ag-plugin-ui', '1');
+    menu.setAttribute('data-ag-no-i18n', '1');
+    const buildItems = (options) => {
+      for (const node of [...menu.children]) node.remove();
+      if (!options.length) {
+        const empty = document.createElement('div');
+        empty.className = 'ag-it-file-menu-empty';
+        empty.textContent = t.selectUnavailable;
+        menu.appendChild(empty);
+        return;
+      }
+      for (const option of options) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'ag-it-file-menu-item';
+        button.setAttribute('role', 'menuitem');
+        button.innerHTML = `<span>${option.label}</span>`;
+        if (option.value === spec.value?.()) {
+          const check = document.createElement('span');
+          check.className = 'ag-it-file-menu-check';
+          check.setAttribute('aria-hidden', 'true');
+          check.textContent = '✓';
+          button.appendChild(check);
+        }
+        button.addEventListener('click', () => {
+          closeSelectMenu();
+          spec.onChange?.(option.value);
+        });
+        menu.appendChild(button);
+      }
+    };
+    const options = selectOptionsOf(spec);
+    if (options) {
+      buildItems(options);
+    } else {
+      const loading = document.createElement('div');
+      loading.className = 'ag-it-file-menu-empty';
+      loading.textContent = t.selectLoading;
+      menu.appendChild(loading);
+    }
+    document.body.appendChild(menu);
+    const rect = trigger.getBoundingClientRect();
+    const menuRect = menu.getBoundingClientRect();
+    const left = Math.max(8, Math.min(rect.right - menuRect.width, window.innerWidth - menuRect.width - 8));
+    const top = Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - menuRect.height - 8));
+    Object.assign(menu.style, { left: `${left}px`, top: `${top}px` });
+    const abort = typeof AbortController === 'function' ? new AbortController() : null;
+    const signal = abort?.signal;
+    document.addEventListener('pointerdown', (event) => {
+      if (event.target?.closest?.('.ag-pt-select-menu') || event.target?.closest?.('[data-ag-pt-setting-select]')) return;
+      closeSelectMenu();
+    }, { capture: true, signal });
+    document.addEventListener('scroll', closeSelectMenu, { capture: true, signal });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') closeSelectMenu();
+    }, { capture: true, signal });
+    window.addEventListener('blur', closeSelectMenu, { signal });
+  }
+
+  function closeSelectMenu() {
+    document.querySelector('.ag-pt-select-menu')?.remove();
+  }
+
   function ensureSettingsRows() {
     const card = findAppearanceCard();
     if (!card) return false;
@@ -1058,17 +1225,32 @@
         )
       );
     }
+    if (!card.querySelector('[data-ag-pt-setting-row="gitBar"]')) {
+      card.appendChild(
+        buildSettingRow(
+          rowClassName,
+          t.gitSetting,
+          t.gitSettingDesc,
+          'gitBar',
+          prefs.gitBar,
+          () => setPrefs({ gitBar: !prefs.gitBar })
+        )
+      );
+    }
     for (const [key, spec] of externalSettings) {
       let row = card.querySelector(`[data-ag-pt-setting-row="${key}"]`);
       if (!row) {
-        row = buildSettingRow(
-          rowClassName,
-          spec.label,
-          spec.description,
-          key,
-          spec.checked?.() !== false,
-          () => spec.onToggle?.()
-        );
+        row =
+          spec.type === 'select'
+            ? buildSelectRow(rowClassName, key, spec)
+            : buildSettingRow(
+                rowClassName,
+                spec.label,
+                spec.description,
+                key,
+                spec.checked?.() !== false,
+                () => spec.onToggle?.()
+              );
         card.appendChild(row);
       } else {
         const label = row.querySelector(`[data-ag-pt-setting-label="${key}"]`);
@@ -1082,9 +1264,10 @@
   }
 
   function syncSettingsRows() {
+    const t = copy();
     // 设置面板的 DOM 变动会频繁触发 enhance；同值 setAttribute 仍会让浏览器
     // 失效整棵样式树，弹窗打开时必须跳过没有变化的写入。
-    for (const key of ['branch', 'edit']) {
+    for (const key of ['branch', 'edit', 'gitBar']) {
       const toggle = document.querySelector(`[data-ag-pt-setting-switch="${key}"]`);
       const next = String(Boolean(prefs[key]));
       if (toggle && toggle.getAttribute('aria-checked') !== next) {
@@ -1092,6 +1275,17 @@
       }
     }
     for (const [key, spec] of externalSettings) {
+      if (spec.type === 'select') {
+        // select 行没有开关，同步的是触发按钮上的当前值文案
+        const valueSpan = document.querySelector(
+          `[data-ag-pt-setting-select="${key}"] .ag-pt-select-value`
+        );
+        const options = selectOptionsOf(spec);
+        const current = options ? options.find((option) => option.value === spec.value?.()) : null;
+        const next = current?.label || t.selectUnavailable;
+        if (valueSpan && valueSpan.textContent !== next) valueSpan.textContent = next;
+        continue;
+      }
       const toggle = document.querySelector(`[data-ag-pt-setting-switch="${key}"]`);
       const next = String(Boolean(spec.checked?.()));
       if (toggle && toggle.getAttribute('aria-checked') !== next) {
@@ -1116,6 +1310,618 @@
     };
   }
 
+  // ------------------------------------------------------------- user card
+
+  // 移植 agy-powertools 的账号切换器触发器（AccountSwitcher trigger）的展示部分：
+  // 侧栏底部的系统设置按钮替换为头像 + 名称 + 套餐标签 + 邮箱；点击行为保持为打开
+  // 宿主系统设置。上游的多账号切换与额度图表依赖其凭据库后端，不在本项目范围。
+  function planFamilyOf(tier) {
+    const value = `${tier?.name || ''} ${tier?.id || ''}`;
+    if (/ultra/i.test(value)) return 'ultra';
+    if (/\bpro\b/i.test(value)) return 'pro';
+    if (/plus/i.test(value)) return 'plus';
+    if (/team/i.test(value)) return 'team';
+    if (/free/i.test(value)) return 'free';
+    return 'unknown';
+  }
+
+  function shortPlanLabel(tier) {
+    const family = planFamilyOf(tier);
+    if (family === 'ultra') return 'Ultra';
+    if (family === 'pro') return 'Pro';
+    if (family === 'plus') return 'Plus';
+    if (family === 'team') return 'Team';
+    if (family === 'free') return 'Free';
+    return tier?.name || '-';
+  }
+
+  function updateUserCardContent(card, user, ariaLabel) {
+    const family = planFamilyOf(user.tier);
+    card.setAttribute('data-plan', family);
+    let avatar = card.querySelector('.ag-pt-user-avatar');
+    if (!avatar) {
+      avatar = document.createElement('span');
+      avatar.className = 'ag-pt-user-avatar';
+      card.prepend(avatar);
+    }
+    const initial = (user.name || user.email || 'A').trim().slice(0, 1).toUpperCase() || 'A';
+    if (avatar.getAttribute('data-photo') !== (user.avatarUrl ? '1' : '')) {
+      avatar.replaceChildren();
+      if (user.avatarUrl) {
+        const image = document.createElement('img');
+        image.src = user.avatarUrl;
+        image.alt = '';
+        avatar.setAttribute('data-photo', '1');
+        avatar.setAttribute('data-plan', family);
+        avatar.append(image);
+      } else {
+        avatar.removeAttribute('data-photo');
+        avatar.setAttribute('data-plan', family);
+        avatar.textContent = initial;
+      }
+    } else if (user.avatarUrl) {
+      avatar.setAttribute('data-plan', family);
+    }
+    let nameNode = card.querySelector('.ag-pt-user-name');
+    if (!nameNode) {
+      nameNode = document.createElement('span');
+      nameNode.className = 'ag-pt-user-name';
+      const textNode = document.createElement('span');
+      textNode.className = 'ag-pt-user-name-text';
+      const planNode = document.createElement('span');
+      planNode.className = 'ag-pt-user-plan';
+      nameNode.append(textNode, planNode);
+      const meta = card.querySelector('.ag-pt-user-meta');
+      const email = card.querySelector('.ag-pt-user-email');
+      if (meta) meta.insertBefore(nameNode, email || null);
+    }
+    const text = nameNode.querySelector('.ag-pt-user-name-text');
+    if (text && text.textContent !== user.name) text.textContent = user.name || user.email;
+    const plan = nameNode.querySelector('.ag-pt-user-plan');
+    if (plan) {
+      plan.setAttribute('data-plan', family);
+      if (plan.textContent !== shortPlanLabel(user.tier)) plan.textContent = shortPlanLabel(user.tier);
+    }
+    const email = card.querySelector('.ag-pt-user-email');
+    if (email && email.textContent !== user.email) email.textContent = user.email;
+    if (card.getAttribute('aria-label') !== ariaLabel) card.setAttribute('aria-label', ariaLabel);
+  }
+
+  function ensureUserCard() {
+    const settingsButton = document.querySelector('[data-testid="settings-button"]');
+    if (!settingsButton) return;
+    const row = settingsButton.parentElement;
+    if (!row) return;
+    const user = bridge.getUserStatus?.();
+    if (!user) {
+      // 未登录或数据未就绪：保持宿主原按钮，等待下一次 enhance。
+      if (row.hasAttribute('data-ag-pt-user-host')) {
+        row.removeAttribute('data-ag-pt-user-host');
+        row.querySelector('[data-ag-pt-user-card]')?.remove();
+      }
+      return;
+    }
+    const t = copy();
+    let card = row.querySelector(':scope > [data-ag-pt-user-card]');
+    if (!card) {
+      card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'ag-pt-user-card';
+      card.setAttribute('data-ag-pt-user-card', '1');
+      card.setAttribute('data-ag-plugin-ui', '1');
+      card.setAttribute('data-ag-no-i18n', '1');
+      const meta = document.createElement('span');
+      meta.className = 'ag-pt-user-meta';
+      const email = document.createElement('span');
+      email.className = 'ag-pt-user-email';
+      meta.append(email);
+      card.append(meta);
+      card.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        document.querySelector('[data-testid="settings-button"]')?.click();
+      });
+      row.prepend(card);
+    }
+    row.setAttribute('data-ag-pt-user-host', '1');
+    updateUserCardContent(card, user, t.userCardAria);
+  }
+
+  function cleanupUserCard() {
+    for (const row of document.querySelectorAll('[data-ag-pt-user-host]')) {
+      row.removeAttribute('data-ag-pt-user-host');
+      row.querySelector('[data-ag-pt-user-card]')?.remove();
+    }
+  }
+
+  // ------------------------------------------------------------- composer git bar
+
+  // 上游 agy-powertools ComposerGitPill 的纯 DOM 版本。Git 数据由皮肤 daemon
+  // 的 git.context / git.branches / git.switch 提供（lib/git-context.mjs 迁移）。
+  function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (ch) =>
+      ch === '&' ? '&amp;' : ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : ch === '"' ? '&quot;' : '&#39;'
+    );
+  }
+
+  const GIT_CONTEXT_TTL_MS = 12000;
+  const GIT_MONITOR_SVG =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="2" y="2.75" width="12" height="8.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/><path d="M5.5 13.5h5M8 11.25v2.25" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
+  const GIT_FOLDER_SVG =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2 4.5C2 3.67 2.67 3 3.5 3h2.6c.35 0 .68.14.92.39l.79.82c.19.19.44.29.71.29H12.5c.83 0 1.5.67 1.5 1.5v5.5c0 .83-.67 1.5-1.5 1.5h-9C2.67 13 2 12.33 2 11.5v-7Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>';
+  const GIT_WORKTREE_SVG =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2 4.5C2 3.67 2.67 3 3.5 3h2.6c.35 0 .68.14.92.39l.79.82c.19.19.44.29.71.29H12.5c.83 0 1.5.67 1.5 1.5v5.5c0 .83-.67 1.5-1.5 1.5h-9C2.67 13 2 12.33 2 11.5v-7Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M6 10.5V7m0 2c1.2 0 2.2-.4 3.2-1.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="6" cy="6.8" r="1" fill="currentColor"/><circle cx="9.8" cy="7.4" r="1" fill="currentColor"/></svg>';
+  const GIT_BRANCH_SVG =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5 5.5v5m6-4.5v1a2 2 0 0 1-2 2H5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="5" cy="4" r="1.5" stroke="currentColor" stroke-width="1.4"/><circle cx="5" cy="12" r="1.5" stroke="currentColor" stroke-width="1.4"/><circle cx="11" cy="4.5" r="1.5" stroke="currentColor" stroke-width="1.4"/></svg>';
+  const GIT_CHEVRON_SVG =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.5 6.25 8 9.75l3.5-3.5" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const GIT_SEARCH_SVG =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="7.25" cy="7.25" r="4.75" stroke="currentColor" stroke-width="1.4"/><path d="M10.8 10.8 13.75 13.75" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
+  const GIT_CHECK_SVG =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.75 4.75" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+  let gitWorkspace = null;
+  let gitWorkspaceKey = '';
+  let gitWorkspaceFetchedAt = 0;
+  let gitFetchInflight = false;
+  let gitBarCard = null;
+  let gitBarRoot = null;
+  let gitBarSig = '';
+  let gitPopover = null;
+  let gitPopoverTrigger = null;
+  let gitPopoverMode = '';
+  let gitBranches = null;
+  let gitBranchesRepo = '';
+  let gitBranchesLoading = false;
+  let gitPopoverError = '';
+  let gitSwitching = '';
+
+  function gitRpc(method, extra = {}, timeoutMs = 20000) {
+    const config = window.__AG_FOREST_FILE_BRIDGE__;
+    if (!config?.port || !config?.token) return Promise.reject(new Error(copy().bridgeUnavailable));
+    const abort = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = abort ? setTimeout(() => abort.abort(), timeoutMs) : null;
+    return fetch(`http://127.0.0.1:${config.port}/rpc`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-ag-forest-token': config.token },
+      body: JSON.stringify({ method, ...extra }),
+      signal: abort?.signal
+    })
+      .then(async (response) => {
+        const payload = await response.json().catch(() => null);
+        if (!response.ok || payload?.ok === false) throw new Error(payload?.error || `HTTP ${response.status}`);
+        return payload;
+      })
+      .finally(() => {
+        clearTimeout(timer);
+      });
+  }
+
+  function findComposerCard() {
+    for (const card of document.querySelectorAll('.surface-composer-card')) {
+      if (!card.isConnected) continue;
+      if (card.closest('[role="dialog"], [data-testid="side-question-tab-conversation"], [data-testid="agy-inline-edit-host"], [data-ag-pt-inline-edit-host]')) continue;
+      return card;
+    }
+    return null;
+  }
+
+  function gitBranchDisplay(git) {
+    if (!git || typeof git !== 'object') return '';
+    if (git.detached) return git.headSha ? `detached @${git.headSha}` : 'detached';
+    return git.branch || git.recordedBranch || '';
+  }
+
+  function maybeFetchGitContext() {
+    if (!prefs.gitBar) return;
+    const info = bridge.getWorkspaceInfo?.() || null;
+    const uris = info?.workspaceUris || [];
+    const key = uris.join('|');
+    const now = Date.now();
+    if (key !== gitWorkspaceKey) {
+      gitWorkspaceKey = key;
+      gitWorkspace = null;
+      gitWorkspaceFetchedAt = 0;
+      gitBranches = null;
+    }
+    if (!uris.length) {
+      gitWorkspace = null;
+      return;
+    }
+    if (gitFetchInflight) return;
+    if (gitWorkspace && now - gitWorkspaceFetchedAt < GIT_CONTEXT_TTL_MS) return;
+    gitFetchInflight = true;
+    gitRpc('git.context', { workspaceUris: uris })
+      .then((res) => {
+        gitWorkspace = res?.workspace || null;
+        gitWorkspaceFetchedAt = Date.now();
+        gitBarSig = '';
+      })
+      .catch(() => {
+        gitWorkspace = null;
+      })
+      .finally(() => {
+        gitFetchInflight = false;
+        if (!disposed) enhance();
+      });
+  }
+
+  function ensureGitBar() {
+    if (!prefs.gitBar || !window.__AG_FOREST_FILE_BRIDGE__?.port) {
+      cleanupGitBar();
+      return;
+    }
+    maybeFetchGitContext();
+    const card = findComposerCard();
+    if (!card || !gitWorkspace?.git) {
+      cleanupGitBar();
+      return;
+    }
+    // 新版 App 的选择器行（本机/工作区/分支）在新对话布局里整体移进 input-box-bottom-toolbar
+    // 且挪到输入框上方，而且整行是 .surface-composer-card 的兄弟节点（不在 card 内）。
+    // 所以按文档级查触发器：出现任一可见的原生 location/project/branch 触发器（排除
+    // 对话框/内联编辑/注入行）即判定重复。会话视图实测不渲染这些触发器，gitBar 独占不受影响。
+    const hasNativeRow = [...document.querySelectorAll(
+      '[data-testid="location-selector-trigger"],[data-testid="project-selector-trigger"],[data-testid="branch-pill-trigger"]'
+    )].some((tr) => tr.getClientRects().length
+      && !tr.closest('[role="dialog"], [data-testid="side-question-tab-conversation"], [data-testid="agy-inline-edit-host"], [data-ag-pt-inline-edit-host], [data-ag-pt-git-root]'));
+    if (hasNativeRow) {
+      cleanupGitBar();
+      return;
+    }
+    const sig = `${gitWorkspace.gitSig || ''}|${gitBranchDisplay(gitWorkspace.git)}`;
+    if (gitBarRoot?.isConnected && gitBarCard === card && gitBarSig === sig) return;
+    renderGitBar(card, sig);
+  }
+
+  function gitTagRow(pill, git, folders) {
+    const wsLabel = git.isWorktree ? git.worktreeName || git.folderName || git.repoName : git.folderName || git.repoName;
+    const extraFolders = Math.max(0, folders.length - 1);
+    const ws = document.createElement('button');
+    ws.type = 'button';
+    ws.className = `ag-pt-git-item ag-pt-git-ws${git.missing ? '' : ' ag-pt-git-item-btn'}`;
+    ws.setAttribute('data-ag-pt-git-folder', '1');
+    if (!wsLabel) return null;
+    ws.innerHTML =
+      `<span class="ag-pt-git-icon">${git.isWorktree ? GIT_WORKTREE_SVG : GIT_FOLDER_SVG}</span>` +
+      `<span class="ag-pt-git-name">${escapeHtml(wsLabel)}</span>` +
+      (git.isWorktree ? `<span class="ag-pt-git-tag">${escapeHtml(copy().gitWorktree)}</span>` : '') +
+      (git.missing ? `<span class="ag-pt-git-tag" data-tone="error">${escapeHtml(copy().gitDeleted)}</span>` : '') +
+      (extraFolders > 0 ? `<span class="ag-pt-git-tag">+${extraFolders}</span>` : '');
+    ws.title = git.path ? (git.missing ? git.path : `${git.path}\n${copy().gitClickOpen}`) : '';
+    ws.disabled = Boolean(git.missing);
+    ws.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (git.missing) return;
+      if (extraFolders > 0) openGitPopover('folders');
+      else void gitRpc('git.openFolder', { path: git.path }).catch(() => {});
+    });
+    pill.appendChild(ws);
+    return ws;
+  }
+
+  function renderGitBar(card, sig) {
+    const t = copy();
+    const git = gitWorkspace.git;
+    const folders = Array.isArray(gitWorkspace.folders) ? gitWorkspace.folders : [];
+    if (gitBarRoot?.isConnected && gitBarRoot.parentElement !== card) gitBarRoot.remove();
+    if (!gitBarRoot || !gitBarRoot.isConnected) {
+      gitBarRoot = document.createElement('div');
+      gitBarRoot.className = 'ag-pt-git-root';
+      gitBarRoot.setAttribute('data-ag-pt-git-root', '1');
+      gitBarRoot.setAttribute('data-ag-plugin-ui', '1');
+      gitBarRoot.setAttribute('data-ag-no-i18n', '1');
+    }
+    gitBarRoot.innerHTML = '';
+    const pill = document.createElement('div');
+    pill.className = 'ag-pt-git-pill';
+    pill.setAttribute('data-ag-pt-git-pill', '1');
+    const env = document.createElement('span');
+    env.className = 'ag-pt-git-item ag-pt-git-env';
+    env.innerHTML = `<span class="ag-pt-git-icon">${GIT_MONITOR_SVG}</span><span class="ag-pt-git-name">${escapeHtml(t.gitLocal)}</span>`;
+    pill.appendChild(env);
+    gitTagRow(pill, git, folders);
+    const branchLabel = gitBranchDisplay(git);
+    if (branchLabel) {
+      const trigger = document.createElement('button');
+      trigger.type = 'button';
+      trigger.className = 'ag-pt-git-trigger';
+      trigger.setAttribute('data-ag-pt-git-trigger', '1');
+      trigger.setAttribute('aria-label', t.gitPopoverAria);
+      trigger.innerHTML =
+        `<span class="ag-pt-git-icon">${GIT_BRANCH_SVG}</span>` +
+        `<span class="ag-pt-git-branch">${escapeHtml(branchLabel)}</span>` +
+        (git.operation ? `<span class="ag-pt-git-tag" data-tone="warn">${escapeHtml(git.operation)}</span>` : '') +
+        `<span class="ag-pt-git-chev">${GIT_CHEVRON_SVG}</span>`;
+      trigger.title = branchLabel;
+      trigger.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        toggleGitPopover('branches', trigger);
+      });
+      pill.appendChild(trigger);
+    }
+    gitBarRoot.appendChild(pill);
+    // 与原生一致：整行位于 .surface-composer-card 外部（行在上、卡片在下），
+    // 插进卡片内部会让行区落在卡片白色底上，与原生行坐在页面底色上不一致
+    if (gitBarRoot.parentElement !== card.parentElement) card.parentElement.insertBefore(gitBarRoot, card);
+    gitBarCard = card;
+    gitBarSig = sig;
+  }
+
+  function toggleGitPopover(mode, trigger) {
+    if (gitPopover && gitPopoverMode === mode) {
+      closeGitPopover();
+      return;
+    }
+    openGitPopover(mode, trigger);
+  }
+
+  function closeGitPopover() {
+    gitPopover?.remove();
+    gitPopover = null;
+    gitPopoverTrigger = null;
+    gitPopoverMode = '';
+    document.removeEventListener('pointerdown', onGitPopoverOutside, true);
+    document.removeEventListener('scroll', onGitPopoverScroll, true);
+  }
+
+  function onGitPopoverOutside(event) {
+    if (!gitPopover) return;
+    if (gitPopover.contains(event.target) || gitPopoverTrigger?.contains(event.target)) return;
+    closeGitPopover();
+  }
+
+  function onGitPopoverScroll() {
+    closeGitPopover();
+  }
+
+  function openGitPopover(mode, trigger) {
+    closeGitPopover();
+    const t = copy();
+    gitPopoverMode = mode;
+    gitPopoverTrigger = trigger || null;
+    gitPopoverError = '';
+    gitPopover = document.createElement('div');
+    gitPopover.className = 'ag-pt-git-pop agy-overlay surface-glass bg-card text-foreground';
+    gitPopover.setAttribute('data-ag-pt-git-popover', '1');
+    gitPopover.setAttribute('role', 'dialog');
+    gitPopover.setAttribute('aria-label', mode === 'folders' ? t.gitFolders : t.gitPopoverAria);
+    gitPopover.setAttribute('data-ag-plugin-ui', '1');
+    gitPopover.setAttribute('data-ag-no-i18n', '1');
+    const rect = trigger?.getBoundingClientRect?.();
+    if (rect) {
+      gitPopover.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 352))}px`;
+      gitPopover.style.bottom = `${Math.max(8, window.innerHeight - rect.top + 6)}px`;
+    }
+    if (mode === 'branches') {
+      const search = document.createElement('div');
+      search.className = 'ag-pt-git-pop-search';
+      search.innerHTML = `<span class="ag-pt-git-icon">${GIT_SEARCH_SVG}</span>`;
+      const input = document.createElement('input');
+      input.type = 'text';
+      // 宿主 :focus-visible 描边用 !important 覆盖皮肤样式，借其 .no-focus-ring 豁免类关闭
+      input.classList.add('no-focus-ring');
+      input.placeholder = t.gitSearchBranches;
+      input.setAttribute('aria-label', t.gitSearchBranches);
+      input.addEventListener('input', () => {
+        renderGitBranchList(input.value);
+      });
+      input.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') {
+          event.stopPropagation();
+          closeGitPopover();
+        }
+      });
+      search.appendChild(input);
+      gitPopover.appendChild(search);
+      const body = document.createElement('div');
+      body.className = 'ag-pt-git-pop-body';
+      body.setAttribute('role', 'listbox');
+      body.setAttribute('aria-label', t.gitPopoverAria);
+      body.setAttribute('data-ag-pt-git-branch-list', '1');
+      gitPopover.appendChild(body);
+      void loadGitBranches();
+      setTimeout(() => input.focus(), 20);
+    } else {
+      const body = document.createElement('div');
+      body.className = 'ag-pt-git-pop-body';
+      body.setAttribute('data-ag-pt-git-folder-list', '1');
+      gitPopover.appendChild(body);
+      renderGitFolderList(body);
+    }
+    document.body.appendChild(gitPopover);
+    document.addEventListener('pointerdown', onGitPopoverOutside, true);
+    document.addEventListener('scroll', onGitPopoverScroll, true);
+  }
+
+  function renderGitFolderList(body) {
+    body.innerHTML = '';
+    const folders = Array.isArray(gitWorkspace?.folders) ? gitWorkspace.folders : [];
+    for (const folder of folders) {
+      const fg = folder?.git || {};
+      const fPath = folder?.path || fg.path || '';
+      const fBranch = gitBranchDisplay(fg);
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'ag-pt-git-branch-row';
+      row.disabled = Boolean(fg.missing || !fPath);
+      row.innerHTML =
+        `<span class="ag-pt-git-branch-ico">${fg.isWorktree ? GIT_WORKTREE_SVG : GIT_FOLDER_SVG}</span>` +
+        `<span class="ag-pt-git-branch-main"><span class="ag-pt-git-branch-title">${escapeHtml(folder?.name || fg.folderName || '')}</span>` +
+        (fPath ? `<span class="ag-pt-git-branch-sub">${escapeHtml(fBranch ? `${fBranch} - ${fPath}` : fPath)}</span>` : '') +
+        '</span>';
+      row.addEventListener('click', () => {
+        closeGitPopover();
+        void gitRpc('git.openFolder', { path: fPath }).catch(() => {});
+      });
+      body.appendChild(row);
+    }
+  }
+
+  async function loadGitBranches() {
+    const git = gitWorkspace?.git;
+    if (!git?.path) {
+      gitBranches = [];
+      gitPopoverError = copy().gitLoadFailed;
+      renderGitBranchList('');
+      return;
+    }
+    gitBranchesLoading = true;
+    gitPopoverError = '';
+    renderGitBranchList('');
+    try {
+      const res = await gitRpc('git.branches', { workspacePath: git.path });
+      if (res?.ok && Array.isArray(res.branches)) {
+        gitBranches = res.branches;
+        gitBranchesRepo = res.repoName || res.folderName || git.repoName || git.folderName || '';
+        if (res.git) {
+          gitWorkspace = { ...gitWorkspace, git: res.git };
+          gitBarSig = '';
+        }
+      } else {
+        gitBranches = [];
+        gitPopoverError = res?.error || copy().gitLoadFailed;
+      }
+    } catch (e) {
+      gitBranches = [];
+      gitPopoverError = e?.message || copy().gitLoadFailed;
+    } finally {
+      gitBranchesLoading = false;
+      renderGitBranchList(currentGitQuery());
+    }
+  }
+
+  function currentGitQuery() {
+    return gitPopover?.querySelector('input')?.value || '';
+  }
+
+  function formatGitSwitchError(res) {
+    const t = copy();
+    if (res?.code === 'CHECKOUT_CONFLICT') {
+      return res.error ? `${t.gitConflict}: ${res.error}` : t.gitConflict;
+    }
+    if (res?.code === 'OPERATION_IN_PROGRESS') return t.gitOpInProgress;
+    if (res?.code === 'CHECKED_OUT_IN_WORKTREE') return `${t.gitCheckedOut} ${res.checkedOutPath || ''}`.trim();
+    return res?.error || t.gitSwitchFailed;
+  }
+
+  async function switchGitBranch(name) {
+    const git = gitWorkspace?.git;
+    if (!git?.path || gitSwitching) return;
+    const item = (gitBranches || []).find((b) => b.name === name);
+    if (item?.current) {
+      closeGitPopover();
+      return;
+    }
+    gitSwitching = name;
+    gitPopoverError = '';
+    renderGitBranchList(currentGitQuery());
+    try {
+      const res = await gitRpc('git.switch', { workspacePath: git.path, branch: name });
+      if (res?.ok) {
+        if (res.workspace) {
+          gitWorkspace = res.workspace;
+          gitWorkspaceFetchedAt = Date.now();
+          gitBarSig = '';
+        }
+        closeGitPopover();
+        enhance();
+      } else {
+        gitPopoverError = formatGitSwitchError(res);
+        gitSwitching = '';
+        renderGitBranchList(currentGitQuery());
+        void loadGitBranches();
+      }
+    } catch (e) {
+      gitPopoverError = e?.message || copy().gitSwitchFailed;
+      gitSwitching = '';
+      renderGitBranchList(currentGitQuery());
+    } finally {
+      if (gitSwitching === name) gitSwitching = '';
+    }
+  }
+
+  function renderGitBranchList(query) {
+    const body = gitPopover?.querySelector('[data-ag-pt-git-branch-list]');
+    if (!body) return;
+    const t = copy();
+    const git = gitWorkspace?.git;
+    const q = String(query || '').trim().toLowerCase();
+    const list = Array.isArray(gitBranches) ? gitBranches : [];
+    const filtered = q
+      ? list.filter((b) => b.name.toLowerCase().includes(q) || (b.checkedOutPath && b.checkedOutPath.toLowerCase().includes(q)))
+      : list;
+    body.innerHTML = '';
+    if (gitBranchesRepo) {
+      const repo = document.createElement('div');
+      repo.className = 'ag-pt-git-pop-repo';
+      repo.innerHTML = `<span class="ag-pt-git-icon">${GIT_FOLDER_SVG}</span><span class="ag-pt-git-pop-repo-name">${escapeHtml(gitBranchesRepo)}</span>`;
+      repo.title = git?.path || gitBranchesRepo;
+      body.appendChild(repo);
+    }
+    const activeOp = git?.operation || '';
+    if (activeOp) {
+      const notice = document.createElement('div');
+      notice.className = 'ag-pt-git-pop-notice';
+      notice.textContent = `${t.gitOpInProgress} (${activeOp})`;
+      body.appendChild(notice);
+    }
+    if (gitPopoverError) {
+      const notice = document.createElement('div');
+      notice.className = 'ag-pt-git-pop-notice';
+      notice.setAttribute('data-tone', 'error');
+      notice.setAttribute('role', 'alert');
+      notice.textContent = gitPopoverError;
+      body.appendChild(notice);
+    }
+    if (gitBranchesLoading && !gitBranches) {
+      const empty = document.createElement('div');
+      empty.className = 'ag-pt-git-pop-empty';
+      empty.textContent = t.gitLoading;
+      body.appendChild(empty);
+      return;
+    }
+    if (!gitBranchesLoading && !filtered.length) {
+      const empty = document.createElement('div');
+      empty.className = 'ag-pt-git-pop-empty';
+      empty.textContent = t.gitNoMatch;
+      body.appendChild(empty);
+      return;
+    }
+    for (const item of filtered) {
+      const occupied = Boolean(item.checkedOutPath);
+      const busy = gitSwitching === item.name;
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = `ag-pt-git-branch-row${occupied ? ' is-occupied' : ''}`;
+      row.setAttribute('data-current', item.current ? 'true' : 'false');
+      row.setAttribute('aria-selected', item.current ? 'true' : 'false');
+      row.disabled = occupied || Boolean(gitSwitching) || Boolean(activeOp && !item.current);
+      row.innerHTML =
+        `<span class="ag-pt-git-branch-ico">${GIT_BRANCH_SVG}</span>` +
+        `<span class="ag-pt-git-branch-main"><span class="ag-pt-git-branch-title">${escapeHtml(item.name)}</span>` +
+        (occupied ? `<span class="ag-pt-git-branch-sub">${escapeHtml(`${t.gitCheckedOut} ${item.checkedOutPath}`)}</span>` : '') +
+        '</span>' +
+        (busy ? `<span class="ag-pt-git-branch-right ag-pt-git-branch-busy">${escapeHtml(t.gitSwitching)}</span>` : item.current ? `<span class="ag-pt-git-branch-right">${GIT_CHECK_SVG}</span>` : '');
+      row.title = item.name;
+      row.addEventListener('click', () => {
+        void switchGitBranch(item.name);
+      });
+      body.appendChild(row);
+    }
+  }
+
+  function cleanupGitBar() {
+    closeGitPopover();
+    gitBarRoot?.remove();
+    gitBarRoot = null;
+    gitBarCard = null;
+    gitBarSig = '';
+    gitBranches = null;
+  }
+
   function setPrefs(patch) {
     prefs = normalizePrefs({ ...prefs, ...patch });
     savePrefs();
@@ -1138,6 +1944,8 @@
       suspendedEdits.clear();
       cleanupEditUi();
     }
+    if (prefs.gitBar) ensureGitBar();
+    else cleanupGitBar();
     ensureSettingsRows();
   }
 
@@ -1204,6 +2012,7 @@
     applyPreferences();
     ensureScrollToUserButtons();
     ensureTerminalFont();
+    ensureUserCard();
   }
 
   function scheduleEnhance() {
@@ -1231,6 +2040,7 @@
 
   function cleanupSettings() {
     for (const node of document.querySelectorAll('[data-ag-pt-setting-row]')) node.remove();
+    closeSelectMenu();
     externalSettings.clear();
   }
 
@@ -1252,6 +2062,8 @@
     cleanupBranchUi();
     cleanupEditUi();
     cleanupSettings();
+    cleanupUserCard();
+    cleanupGitBar();
     for (const node of document.querySelectorAll('[data-ag-pt-scroll-user]')) node.remove();
     try {
       tooltipRegistration?.();
