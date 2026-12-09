@@ -14,7 +14,6 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createCommanderEngine } from './commander/rpc.mjs';
 import {
   enrichWorkspaceGit,
   listWorkspaceBranches,
@@ -673,11 +672,7 @@ async function handleRpc(request, response, token, dataDir) {
   const method = String(payload?.method || '');
   try {
     let result;
-    if (method.startsWith('commander.')) {
-      // 懒初始化 commander 引擎（单例缓存），dataDir 复用本桥的 data 目录。
-      const engine = await createCommanderEngine({ dataDir });
-      result = await engine.handleCommanderRpc(method.slice('commander.'.length), payload.params);
-    } else if (method === 'file.savePastedText') {
+    if (method === 'file.savePastedText') {
       result = await savePastedText(payload.base64, { dataDir });
     } else if (method === 'file.openWithList') {
       result = { ok: true, apps: discoverOpenWithApps() };

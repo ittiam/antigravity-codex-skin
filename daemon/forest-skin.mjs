@@ -31,8 +31,6 @@ const SIDEBAR_CSS_PATH = path.join(ROOT, 'skin', 'sidebar-enhance.css');
 const SIDEBAR_JS_PATH = path.join(ROOT, 'skin', 'sidebar-enhance.js');
 const POWER_CSS_PATH = path.join(ROOT, 'skin', 'power-tools.css');
 const POWER_JS_PATH = path.join(ROOT, 'skin', 'power-tools.js');
-const CMD_CSS_PATH = path.join(ROOT, 'skin', 'commander.css');
-const CMD_JS_PATH = path.join(ROOT, 'skin', 'commander.js');
 const INPUT_JS_PATH = path.join(ROOT, 'skin', 'input-tools.js');
 const NATIVE_BRIDGE_PATH = path.join(ROOT, 'skin', 'native-bridge.js');
 const AMARK_CSS_PATH = path.join(ROOT, 'skin', 'amark.css');
@@ -364,8 +362,6 @@ class Daemon {
     const sidebarJs = fs.readFileSync(SIDEBAR_JS_PATH, 'utf8');
     const powerCss = fs.readFileSync(POWER_CSS_PATH, 'utf8');
     const powerJs = fs.readFileSync(POWER_JS_PATH, 'utf8');
-    const cmdCss = fs.readFileSync(CMD_CSS_PATH, 'utf8');
-    const cmdJs = fs.readFileSync(CMD_JS_PATH, 'utf8');
     const inputJs = fs.readFileSync(INPUT_JS_PATH, 'utf8');
     const nativeBridgeJs = fs.readFileSync(NATIVE_BRIDGE_PATH, 'utf8');
     const amarkCss = fs.readFileSync(AMARK_CSS_PATH, 'utf8');
@@ -387,10 +383,6 @@ class Daemon {
       .update(nativeBridgeJs)
       .update('\0')
       .update(powerJs)
-      .update('\0')
-      .update(cmdCss)
-      .update('\0')
-      .update(cmdJs)
       .update('\0')
       .update(inputJs)
       .digest('hex')
@@ -418,8 +410,6 @@ class Daemon {
       sidebarJs,
       powerCss,
       powerJs,
-      cmdCss,
-      cmdJs,
       inputJs,
       nativeBridgeJs,
       hash,
@@ -429,7 +419,7 @@ class Daemon {
       amarkHash
     };
     log(
-      `skin loaded ${hash} css=${css.length} settingsCss=${settingsCss.length} pluginCss=${pluginCss.length} js=${js.length} sidebarCss=${sidebarCss.length} sidebarJs=${sidebarJs.length} powerCss=${powerCss.length} nativeBridgeJs=${nativeBridgeJs.length} powerJs=${powerJs.length} cmdCss=${cmdCss.length} cmdJs=${cmdJs.length} inputJs=${inputJs.length} amark=${amarkHash} amarkCss=${amarkCss.length} amarkJs=${amarkJs.length}`
+      `skin loaded ${hash} css=${css.length} settingsCss=${settingsCss.length} pluginCss=${pluginCss.length} js=${js.length} sidebarCss=${sidebarCss.length} sidebarJs=${sidebarJs.length} powerCss=${powerCss.length} nativeBridgeJs=${nativeBridgeJs.length} powerJs=${powerJs.length} inputJs=${inputJs.length} amark=${amarkHash} amarkCss=${amarkCss.length} amarkJs=${amarkJs.length}`
     );
   }
 
@@ -455,9 +445,7 @@ class Daemon {
           '\n' +
           this.base.sidebarCss +
           '\n' +
-          this.base.powerCss +
-          '\n' +
-          this.base.cmdCss
+          this.base.powerCss
         : this.base.css;
     const js = withSidebar
       ? this.base.js +
@@ -467,8 +455,6 @@ class Daemon {
         this.base.nativeBridgeJs +
         '\n' +
         this.base.powerJs +
-        '\n' +
-        this.base.cmdJs +
         '\n' +
         this.base.inputJs
       : this.base.js;
@@ -697,8 +683,6 @@ ${this.base.amarkJs}
       POWER_CSS_PATH,
       NATIVE_BRIDGE_PATH,
       POWER_JS_PATH,
-      CMD_CSS_PATH,
-      CMD_JS_PATH,
       INPUT_JS_PATH
     ]
       .map((file) => {
