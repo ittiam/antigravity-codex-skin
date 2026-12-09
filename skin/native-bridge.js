@@ -350,7 +350,8 @@
     return found;
   }
 
-  // workspaceInfo（homeDir/homeDirUri/workspaceUris）与 userStatus 同样挂在
+
+  // userStatus（账户信息）与 workspaceInfo（homeDir/homeDirUri/workspaceUris）挂在
   // #root 深处的 context 上，跟随当前活跃会话；切换会话时 React 重渲染，
   // 触发 MutationObserver 后重读即可拿到新会话的工作区。
   const WORKSPACE_INFO_TTL_MS = 10000;
