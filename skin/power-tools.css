@@ -372,6 +372,16 @@
   color: var(--foreground, var(--ag-sb-text));
   font-size: 12px;
 }
+.ag-it-menu-app-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+}
+
+.ag-it-menu-app-icon svg {
+  display: block;
+}
 
 .ag-pt-select-trigger {
   display: flex;
@@ -405,54 +415,6 @@
   color: var(--muted-foreground, var(--ag-sb-muted));
 }
 
-/* 打开按钮的顶层 overlay 宿主：不进 React 树，避免宿主重渲染删节点的乒乓 */
-#ag-it-viewer-open-host {
-  position: fixed;
-  z-index: 6100;
-  pointer-events: none;
-}
-
-#ag-it-viewer-open-host > .ag-it-tree-open-btn {
-  margin-left: 0;
-  pointer-events: auto;
-}
-
-.ag-it-tree-open-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-left: auto;
-  padding: 3px 9px;
-  border: 1px solid var(--border, var(--ag-sb-border));
-  border-radius: 7px;
-  background: var(--card, var(--ag-sb-menu-bg));
-  color: var(--foreground, var(--ag-sb-text));
-  font: inherit;
-  font-size: 12px;
-  line-height: 16px;
-  white-space: nowrap;
-  flex: 0 0 auto;
-  cursor: pointer;
-}
-
-.ag-it-tree-open-btn:hover {
-  background: var(--secondary, var(--ag-sb-btn-hover));
-}
-
-.ag-it-tree-open-app-icon {
-  display: inline-flex;
-  flex: 0 0 auto;
-}
-
-.ag-it-tree-open-app-icon svg {
-  display: block;
-}
-
-.ag-it-tree-open-chevron {
-  color: var(--muted-foreground, var(--ag-sb-muted));
-  font-size: 10px;
-  line-height: 1;
-}
 
 .ag-it-ssh-status {
   margin: 6px 0 0;

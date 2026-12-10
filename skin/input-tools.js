@@ -63,14 +63,7 @@
   let settingsUnregister = [];
   let settingsRegistered = false;
   let fileSubmenuTimer = null;
-  let treeOpenButton = null;
-  let treeTargetEntry = null;
-  let treeObserver = null;
-  let viewerOpenHost = null;
-  let hostX = -1;
-  let hostY = -1;
-  let viewerOpenDisabled = false;
-  let ensureRuns = [];
+  let moreMenuObserver = null;
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
   const signal = controller?.signal;
 
@@ -138,10 +131,7 @@
           gitBash: 'Git Bash',
           wsl: 'WSL',
           defaultOpenSetting: '默认文件打开方式',
-          defaultOpenSettingDesc: '“打开方式”和侧栏“打开”默认使用的应用',
-          openButtonLabel: '打开',
-          openButtonAria: '打开文件菜单',
-          openNoTarget: '请先选中或悬停一个文件',
+          defaultOpenSettingDesc: '“打开方式”默认使用的应用',
           saveAs: '另存为…',
           savedAs: '已另存为 {path}',
           saveAsFailed: '另存失败'
@@ -191,10 +181,7 @@
           gitBash: 'Git Bash',
           wsl: 'WSL',
           defaultOpenSetting: 'Default file open destination',
-          defaultOpenSettingDesc: 'Default app used by “Open with” and the sidebar open button',
-          openButtonLabel: 'Open',
-          openButtonAria: 'Open file menu',
-          openNoTarget: 'Select or hover a file first',
+          defaultOpenSettingDesc: 'Default app used by “Open with”',
           saveAs: 'Save as…',
           savedAs: 'Saved as {path}',
           saveAsFailed: 'Failed to save'
@@ -951,7 +938,8 @@
       folder: '<path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 19 18H5a1.5 1.5 0 0 1-1.5-1.5v-9Z" stroke="currentColor" stroke-width="1.7" fill="none"/>',
       copy: '<rect x="8" y="8" width="11" height="11" rx="1.6" stroke="currentColor" stroke-width="1.7" fill="none"/><path d="M16 8V5.6A1.6 1.6 0 0 0 14.4 4H5.6A1.6 1.6 0 0 0 4 5.6v8.8A1.6 1.6 0 0 0 5.6 16H8" stroke="currentColor" stroke-width="1.7" fill="none"/>',
       link: '<path d="M10 14a4 4 0 0 0 5.7 0l2.3-2.3a4 4 0 0 0-5.7-5.7L11 7.3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/><path d="M14 10a4 4 0 0 0-5.7 0L6 12.3a4 4 0 0 0 5.7 5.7l1.3-1.3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/>',
-      terminal: '<path d="M5 7.5 9.5 12 5 16.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/><path d="M12.5 16.5H19" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/>'
+      terminal: '<path d="M5 7.5 9.5 12 5 16.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/><path d="M12.5 16.5H19" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/>',
+      save: '<path d="M12 4v10m0 0 4-4m-4 4-4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/><path d="M4.5 16v2.5A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5V16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/>'
     };
     return `<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">${paths[name] || paths.link}</svg>`;
   }
@@ -1112,23 +1100,6 @@
     });
   }
 
-  // 侧栏工作区面板的常驻“打开”入口（样式对齐 codex 的打开按钮）：
-  // 挂在工作区面板头部行，点击时对“最近悬停或当前选中”的树行弹文件菜单。
-  // React 会随渲染重建面板 DOM，所以用 MutationObserver 在面板出现/被重建时重新挂载。
-  function removeTreeOpenButton() {
-    treeOpenButton?.remove?.();
-    treeOpenButton = null;
-    treeTargetEntry = null;
-    if (viewerOpenHost?.isConnected) viewerOpenHost.style.display = 'none';
-  }
-
-  function currentTreeTarget() {
-    if (treeTargetEntry?.uri && treeTargetEntry.row?.isConnected) return treeTargetEntry;
-    treeTargetEntry = null;
-    const row = document.querySelector('[data-testid="tab-file-tree-sidebar"] [role="treeitem"][aria-selected="true"]');
-    const entry = row ? bridge.fileTreeEntry(row) : null;
-    return entry?.uri ? { ...entry, row } : null;
-  }
 
   // 已知应用用可辨识的品牌图标，未知应用退回色块+首字母
   const APP_BRAND_COLORS = {
@@ -1171,113 +1142,168 @@
     }
   }
 
-  function menuAppIconHtml() {
-    const id = prefs.defaultOpenApp;
-    return `<span class="ag-it-tree-open-app-icon" data-app="${id}">${appIconSvg(id)}</span>`;
-  }
 
   // 查看器当前文件：面包屑文件 crumb 的祖先元素直接带 data-uri 属性
   // （file:///…），目录标记从 crumb 的 fiber props.isDirectory 读取。
-  function viewerFileTarget() {
-    const found = findViewerToolbar();
-    if (!found) return null;
-    const holder = found.crumb?.closest?.('[data-uri]');
+  function viewerFileTarget(found) {
+    const toolbar = found || findViewerToolbar();
+    if (!toolbar) return null;
+    const holder = toolbar.crumb?.closest?.('[data-uri]');
     const uri = holder?.getAttribute?.('data-uri') || '';
     if (!uri) return null;
     let isDirectory = false;
-    const fiberKey = Object.keys(found.crumb).find((k) => k.startsWith('__reactFiber$'));
-    for (let node = fiberKey ? found.crumb[fiberKey] : null, depth = 0; node && depth < 14 && !isDirectory; node = node.return, depth += 1) {
+    const fiberKey = Object.keys(toolbar.crumb).find((k) => k.startsWith('__reactFiber$'));
+    for (let node = fiberKey ? toolbar.crumb[fiberKey] : null, depth = 0; node && depth < 14 && !isDirectory; node = node.return, depth += 1) {
       const props = node.memoizedProps;
       if (props && typeof props === 'object' && typeof props.isDirectory === 'boolean') isDirectory = props.isDirectory;
     }
     return { uri, isDirectory };
   }
 
-  // 按钮下拉 = codex 式纯“打开文件”菜单：检测到的编辑器 + 默认应用 + 终端类，
-  // 分割线后是打开所在文件夹与另存为；不含右键菜单里的引用/复制等功能。
-  function showTreeOpenMenu({ x, y, uri, isDirectory }) {
-    closeFileMenu();
-    const t = copy();
-    const menu = document.createElement('div');
-    menu.className = 'ag-it-file-menu';
-    menu.setAttribute('role', 'menu');
-    menu.setAttribute('data-ag-it-open-menu', '1');
-    menu.setAttribute('data-ag-plugin-ui', '1');
-    menu.setAttribute('data-ag-no-i18n', '1');
-    menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - 248))}px`;
-    menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - 80))}px`;
-    fileMenu = menu;
+  // 查看器 ⋯ 原生菜单扩展：把旧顶栏“打开”按钮的应用列表扁平追加进原生菜单；
+  // 靠菜单贴着工具行 ⋮ 按钮（顶边距按钮底边 ≤24px、右缘对齐 ±80px）判定归属，
+  // 避免误伤其它 overlay 菜单。新项克隆原生 menuitem 的 className 以继承宿主样式。
+  function makeMoreMenuItem(template, iconHtml, label) {
+    const item = document.createElement('div');
+    item.className = template.className;
+    item.setAttribute('role', 'menuitem');
+    item.setAttribute('data-ag-it-more-open', '1');
+    item.setAttribute('data-ag-plugin-ui', '1');
+    item.setAttribute('data-ag-no-i18n', '1');
+    item.innerHTML = `<span data-icon="" class="flex shrink-0 items-center justify-center"><span class="ag-it-menu-app-icon">${iconHtml}</span></span><span class="truncate">${label}</span>`;
+    return item;
+  }
 
-    const openWith = (appId) => {
-      closeFileMenu();
-      void fileRpc('file.openWith', { uri, appId }).catch((error) => {
-        notify(`${copy().openFailed}\n${String(error?.message || error)}`, 'error');
-      });
-    };
-    const appendApp = (appId, label) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'ag-it-file-menu-item';
-      button.setAttribute('role', 'menuitem');
-      button.innerHTML = `<span class="ag-it-menu-app-icon">${appIconSvg(appId)}</span><span>${label}</span>`;
-      if (prefs.defaultOpenApp === appId) {
-        const check = document.createElement('span');
-        check.className = 'ag-it-file-menu-check';
-        check.textContent = '✓';
-        button.appendChild(check);
-      }
-      button.addEventListener('click', () => openWith(appId));
-      menu.appendChild(button);
-      return button;
-    };
+  function removeMoreMenuItems() {
+    document.querySelectorAll?.('[data-ag-it-more-open], [data-ag-it-more-open-group]').forEach((node) => node.remove?.());
+  }
+
+  function tryInjectMoreMenuItems() {
+    if (disposed || !prefs.fileMenu) return;
+    // 热观察触发时先做最便宜的守卫：没有可见菜单就什么都不查
+    if (![...document.querySelectorAll('div[role="menu"].agy-overlay')].some((candidate) => candidate.getBoundingClientRect().height > 0)) return;
+    const found = findViewerToolbar();
+    if (!found?.before) return;
+    const target = viewerFileTarget(found);
+    if (!target?.uri) return;
+    const trigger = found.before;
+    const triggerRect = trigger.getBoundingClientRect();
+    const menu = [...document.querySelectorAll('div[role="menu"].agy-overlay')].find((candidate) => {
+      if (candidate.querySelector?.('[data-ag-it-more-open-group]')) return false;
+      if (candidate.querySelectorAll?.('[role="menuitem"]').length < 2) return false;
+      const rect = candidate.getBoundingClientRect();
+      if (!rect.width || !rect.height) return false;
+      return Math.abs(rect.top - triggerRect.bottom) <= 24 && Math.abs(rect.right - triggerRect.right) <= 80;
+    });
+    if (!menu) return;
+    const template = menu.querySelector?.('[role="menuitem"]');
+    if (!template) return;
+    const t = copy();
+    const { uri, isDirectory } = target;
     const appendSep = () => {
       const sep = document.createElement('div');
       sep.className = 'ag-it-file-menu-sep';
+      sep.setAttribute('data-ag-it-more-open-group', '1');
+      sep.setAttribute('data-ag-plugin-ui', '1');
+      sep.setAttribute('data-ag-no-i18n', '1');
       menu.appendChild(sep);
     };
-    const appendAction = (label, iconId, onClick) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'ag-it-file-menu-item';
-      button.setAttribute('role', 'menuitem');
-      button.innerHTML = `<span class="ag-it-menu-app-icon">${appIconSvg(iconId)}</span><span>${label}</span>`;
-      button.addEventListener('click', onClick);
-      menu.appendChild(button);
+    const closeNativeMenu = () => {
+      try {
+        trigger.click?.();
+      } catch (e) {}
     };
-
+    const appendApp = (appId, label) => {
+      const item = makeMoreMenuItem(template, appIconSvg(appId), label);
+      item.setAttribute('data-ag-it-open-with', appId);
+      if (prefs.defaultOpenApp === appId) {
+        const check = document.createElement('span');
+        check.className = 'ag-it-file-menu-check';
+        check.setAttribute('aria-hidden', 'true');
+        check.textContent = '✓';
+        item.appendChild(check);
+      }
+      item.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        closeNativeMenu();
+        void fileRpc('file.openWith', { uri, appId }).catch((error) => {
+          notify(`${copy().openFailed}\n${String(error?.message || error)}`, 'error');
+        });
+      });
+      menu.appendChild(item);
+    };
+    appendSep();
     const editors = (fileMenuApps || []).filter((app) => app.kind === 'editor');
     const others = (fileMenuApps || []).filter((app) => app.kind !== 'editor');
     editors.forEach((app) => appendApp(app.id, appLabel(app)));
     appendApp('default', t.defaultApp);
     // 终端类入口固定跟在默认应用后，顺序对齐 codex（Default app → Terminal → Git Bash）
     for (const id of ['terminal', 'git-bash', 'wsl']) {
-      if (id !== 'default' && (others.some((app) => app.id === id) || fileMenuApps === null)) appendApp(id, appLabel({ id, label: '' }));
+      if (others.some((app) => app.id === id) || fileMenuApps === null) appendApp(id, appLabel({ id, label: '' }));
     }
-    appendSep();
-    appendAction(t.reveal, 'explorer', () => {
-      closeFileMenu();
-      void fileRpc('file.reveal', { uri }).catch((error) => {
-        notify(`${copy().revealFailed}\n${String(error?.message || error)}`, 'error');
+    // 原生菜单已有“在文件资源管理器中显示”时不再重复添加“打开所在文件夹”
+    const nativeTexts = [...menu.querySelectorAll('[role="menuitem"]')]
+      .filter((item) => !item.hasAttribute?.('data-ag-it-more-open'))
+      .map((item) => String(item.textContent || '').trim());
+    if (!nativeTexts.some((text) => /文件资源管理器|File Explorer/i.test(text))) {
+      const item = makeMoreMenuItem(template, appIconSvg('explorer'), t.reveal);
+      item.setAttribute('data-ag-it-more-action', 'reveal');
+      item.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        closeNativeMenu();
+        void fileRpc('file.reveal', { uri }).catch((error) => {
+          notify(`${copy().revealFailed}\n${String(error?.message || error)}`, 'error');
+        });
       });
-    });
+      menu.appendChild(item);
+    }
     if (!isDirectory) {
       appendSep();
-      appendAction(t.saveAs, 'copy', () => {
-        closeFileMenu();
+      const item = makeMoreMenuItem(template, menuIcon('save'), t.saveAs);
+      item.setAttribute('data-ag-it-more-action', 'save-as');
+      item.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        closeNativeMenu();
         void fileRpc('file.saveAs', { uri })
           .then((result) => notify(format(t.savedAs, { path: result?.path || '' }), 'success'))
           .catch((error) => {
             notify(`${t.saveAsFailed}\n${String(error?.message || error)}`, 'error');
           });
       });
+      menu.appendChild(item);
     }
-    document.body.appendChild(menu);
-    fileMenu = menu;
-    // 应用列表未就绪时先渲染固定项，就绪后重建一次保持菜单打开
+    // 应用列表未就绪时先渲染固定项，就绪后拆掉已注入节点重建一次
     if (fileMenuApps === null) {
       void ensureAppsLoaded().then((apps) => {
-        if (fileMenu === menu && apps?.length) showTreeOpenMenu({ x, y, uri, isDirectory });
+        if (disposed || !menu.isConnected || !apps?.length) return;
+        menu.querySelectorAll?.('[data-ag-it-more-open], [data-ag-it-more-open-group]').forEach((node) => node.remove?.());
+        tryInjectMoreMenuItems();
       });
+    }
+  }
+
+  // 原生菜单由宿主 portal 挂到 body，出现时间不可预测；observer 监听后限量注入
+  // （注入节点自带标记，再次触发时直接跳过，不形成乒乓）。
+  function startMoreMenuObserver() {
+    if (moreMenuObserver || typeof MutationObserver !== 'function') return;
+    let timer = null;
+    moreMenuObserver = new MutationObserver(() => {
+      if (timer) return;
+      timer = setTimeout(() => {
+        timer = null;
+        tryInjectMoreMenuItems();
+      }, 120);
+    });
+    if (document.body) {
+      moreMenuObserver.observe(document.body, { childList: true, subtree: true });
+    } else {
+      document.addEventListener('DOMContentLoaded', () => {
+        moreMenuObserver = null;
+        startMoreMenuObserver();
+      }, { once: true });
     }
   }
 
@@ -1317,123 +1343,6 @@
     return null;
   }
 
-  // 按钮挂在自己顶层的 overlay 容器里（fixed 定位盖在工具行 ⋮ 左侧），
-  // 绝不直接 insert 到 React 管理的行内：React 重渲染会把外来节点删掉，
-  // observer 再插回会形成微任务乒乓风暴，直接饿死主线程（已实际发生过）。
-  function ensureViewerOpenHost() {
-    if (viewerOpenHost?.isConnected) return viewerOpenHost;
-    viewerOpenHost?.remove?.();
-    viewerOpenHost = document.createElement('div');
-    viewerOpenHost.id = 'ag-it-viewer-open-host';
-    viewerOpenHost.setAttribute('data-ag-plugin-ui', '1');
-    viewerOpenHost.setAttribute('data-ag-no-i18n', '1');
-    document.body.appendChild(viewerOpenHost);
-    return viewerOpenHost;
-  }
-
-  function buildTreeOpenButton() {
-    treeOpenButton = document.createElement('button');
-    treeOpenButton.type = 'button';
-    treeOpenButton.className = 'ag-it-tree-open-btn';
-    treeOpenButton.setAttribute('data-ag-plugin-ui', '1');
-    treeOpenButton.setAttribute('data-ag-no-i18n', '1');
-    treeOpenButton.setAttribute('aria-haspopup', 'menu');
-    treeOpenButton.addEventListener('click', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      if (fileMenu) {
-        closeFileMenu();
-        return;
-      }
-      // 目标文件优先取查看器当前面包屑文件，回退最近悬停/选中的树行
-      const entry = viewerFileTarget() || currentTreeTarget();
-      if (!entry?.uri) {
-        notify(copy().openNoTarget, 'error');
-        return;
-      }
-      const rect = treeOpenButton.getBoundingClientRect();
-      showTreeOpenMenu({ x: rect.left, y: rect.bottom + 6, uri: entry.uri, isDirectory: Boolean(entry.isDirectory) });
-    });
-    return treeOpenButton;
-  }
-
-  // 自熔断只统计真实写样式/显隐的有效动作：正常打字、渲染下每 120ms 一次 ensure 是
-  // 廉价空转；连续高频改样式/显隐才是与宿主渲染形成的乒乓，超阈值停用保住宿主可用性。
-  function markEnsureRun() {
-    const now = Date.now();
-    ensureRuns = ensureRuns.filter((ts) => now - ts < 5000);
-    ensureRuns.push(now);
-    if (ensureRuns.length > 60) viewerOpenDisabled = true;
-  }
-
-  function ensureTreeOpenButton() {
-    if (disposed || !prefs.fileMenu || viewerOpenDisabled) return;
-    const host = ensureViewerOpenHost();
-    const found = findViewerToolbar();
-    if (!found) {
-      // 查看器未打开时只隐藏 overlay，不在 React 树里增删任何节点
-      if (host.style.display !== 'none') {
-        markEnsureRun();
-        host.style.display = 'none';
-      }
-      if (treeOpenButton?.isConnected) {
-        markEnsureRun();
-        treeOpenButton.remove();
-        treeOpenButton = null;
-      }
-      return;
-    }
-    if (!treeOpenButton || !treeOpenButton.isConnected) {
-      treeOpenButton?.remove?.();
-      buildTreeOpenButton();
-      host.appendChild(treeOpenButton);
-    }
-    const t = copy();
-    treeOpenButton.setAttribute('aria-label', t.openButtonAria);
-    treeOpenButton.setAttribute('title', t.openButtonAria);
-    const markup = `${menuAppIconHtml()}<span>${t.openButtonLabel}</span><span class="ag-it-tree-open-chevron">⌄</span>`;
-    if (treeOpenButton.dataset.markup !== markup) {
-      treeOpenButton.innerHTML = markup;
-      treeOpenButton.dataset.markup = markup;
-    }
-    const anchorRect = found.before.getBoundingClientRect();
-    const width = treeOpenButton.offsetWidth || 64;
-    const height = treeOpenButton.offsetHeight || 26;
-    const left = Math.round(Math.max(4, anchorRect.left - width - 6));
-    const top = Math.round(found.top + (found.height - height) / 2);
-    // 位置没变就不写样式，避免“写样式→触发 observer→再定位”的自触发循环
-    if (host.style.display !== '' || Math.abs(hostX - left) > 0.5 || Math.abs(hostY - top) > 0.5) {
-      markEnsureRun();
-      hostX = left;
-      hostY = top;
-      host.style.display = '';
-      host.style.left = `${left}px`;
-      host.style.top = `${top}px`;
-    }
-  }
-
-  function startTreeObserver() {
-    if (treeObserver || typeof MutationObserver !== 'function') return;
-    let timer = null;
-    // 宏任务防抖：observer 回调是微任务，微任务里改 DOM 会立即再次触发
-    // observer 形成不交还主线程的风暴；setTimeout 让每轮都回到事件循环。
-    treeObserver = new MutationObserver(() => {
-      if (timer) return;
-      timer = setTimeout(() => {
-        timer = null;
-        ensureTreeOpenButton();
-      }, 120);
-    });
-    treeObserver.observe(document.body, { childList: true, subtree: true });
-  }
-
-  function onTreeRowHover(event) {
-    if (disposed || !prefs.fileMenu) return;
-    const row = event.target?.closest?.('[data-testid="tab-file-tree-sidebar"] [role="treeitem"]');
-    if (!row) return;
-    const entry = bridge.fileTreeEntry(row);
-    if (entry?.uri) treeTargetEntry = { ...entry, row };
-  }
 
   function showFileMenu({ x, y, uri, isDirectory = false, source }) {
     closeFileMenu();
@@ -1544,8 +1453,8 @@
     fileMenuAbort = typeof AbortController === 'function' ? new AbortController() : null;
     const signal = fileMenuAbort?.signal;
     document.addEventListener('pointerdown', (event) => {
-      // 常驻“打开”按钮自身负责开关菜单，不在此处被关闭
-      if (event.target?.closest?.('[data-ag-it-file-menu], [data-ag-it-file-menu-sub], .ag-it-tree-open-btn')) return;
+      // 皮肤自己的菜单（含子菜单）不算外点
+      if (event.target?.closest?.('[data-ag-it-file-menu], [data-ag-it-file-menu-sub]')) return;
       closeFileMenu();
     }, { capture: true, signal });
     document.addEventListener('scroll', () => closeFileMenu(), { capture: true, signal });
@@ -1633,9 +1542,9 @@
     savePrefs();
     if (!prefs.fileMenu) {
       closeFileMenu();
-      removeTreeOpenButton();
+      removeMoreMenuItems();
     } else {
-      ensureTreeOpenButton();
+      tryInjectMoreMenuItems();
     }
     if (!prefs.folderDrop) hideSidebarOverlay();
     window.__agForestPowerToolsSync?.();
@@ -1646,9 +1555,9 @@
     prefs = readPrefs();
     if (!prefs.fileMenu) {
       closeFileMenu();
-      removeTreeOpenButton();
+      removeMoreMenuItems();
     } else {
-      ensureTreeOpenButton();
+      tryInjectMoreMenuItems();
     }
     if (!prefs.folderDrop) hideSidebarOverlay();
     window.__agForestPowerToolsSync?.();
@@ -1661,11 +1570,9 @@
     disposed = true;
     controller?.abort?.();
     hideSidebarOverlay();
-    treeObserver?.disconnect?.();
-    treeObserver = null;
-    removeTreeOpenButton();
-    viewerOpenHost?.remove?.();
-    viewerOpenHost = null;
+    moreMenuObserver?.disconnect?.();
+    moreMenuObserver = null;
+    removeMoreMenuItems();
     closeFileMenu();
     cancelHighlight?.();
     cancelHighlight = null;
@@ -1727,11 +1634,7 @@
   }
 
   registerSettings();
-  startTreeObserver();
-  ensureTreeOpenButton();
-  // 布局变化（面板折叠/滚动/缩放）时 overlay 需要跟着工具行走
-  window.addEventListener?.('resize', ensureTreeOpenButton, { passive: true, signal });
-  document.addEventListener('scroll', ensureTreeOpenButton, { capture: true, passive: true, signal });
+  startMoreMenuObserver();
   window.addEventListener?.('storage', handleStorage, { signal });
   document.addEventListener('paste', onPaste, { capture: true, signal });
   document.addEventListener('paste', onSshPaste, { capture: true, signal });
@@ -1752,7 +1655,6 @@
     if (event.key === 'Escape') hideSidebarOverlay();
   }, { capture: true, signal });
   document.addEventListener('contextmenu', onContextMenu, { capture: true, signal });
-  document.addEventListener('mouseover', onTreeRowHover, { capture: true, signal });
   window.addEventListener?.('blur', () => {
     internalDragActive = false;
     hideSidebarOverlay();
